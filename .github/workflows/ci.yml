@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# 同一分支只跑最新一次，省资源也省等待
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ============================================================
+  # 1. 质量门禁：交付物自检 + 类型检查 + 构建
+  #    这个 job 失败 = 不许合并。这是"交付即稳定"的自动化部分。
+  # ============================================================
+  verify:
+    name: 交付物自检与构建
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      # 规则 2/3/4 的自动化检查：README/spec/ErrorBoundary/health 缺一不可
+      - name: 交付物自检
+        run: pnpm check
+
+      - name: 构建门户
+        run: pnpm --filter @sc/hub build
+
+      - name: 构建所有工具
+        run: pnpm -r --filter "./tools/*" build
+
+      - name: 上传门户产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-dist
+          path: apps/hub/dist
+          retention-days: 7
+
+  # ============================================================
+  # 2. 部署：只在 main 分支、且 verify 通过后执行
+  #    留痕：每次上线都有对应的 Actions 记录（面试可查）
+  # ============================================================
+  deploy:
+    name: 部署到轻量云
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 构建全部产物
+        run: |
+          pnpm --filter @sc/hub build
+          pnpm -r --filter "./tools/*" build
+
+      # ---------- 静态产物 rsync 上去 ----------
+      - name: 配置 SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H ${{ secrets.SSH_HOST }} >> ~/.ssh/known_hosts
+
+      - name: 同步静态文件
+        run: |
+          rsync -avz --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            apps/hub/dist/ \
+            ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/var/www/software-collection/
+
+          for d in tools/*/dist; do
+            slug=$(basename $(dirname "$d"))
+            rsync -avz \
+              -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+              "$d/" \
+              ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/var/www/software-collection/tools/"$slug"/
+          done
+
+      # ---------- 后端容器重建 + 健康检查 ----------
+      - name: 重启后端并验证健康
+        run: |
+          ssh -i ~/.ssh/deploy_key ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} << 'EOF'
+            set -e
+            cd /opt/software-collection
+            docker compose -f deploy/docker-compose.yml up -d --build
+            sleep 10
+            docker compose -f deploy/docker-compose.yml ps
+            # 健康检查失败就回滚并让 CI 红
+            for svc in hello-tool; do
+              if ! docker compose -f deploy/docker-compose.yml exec -T nginx \
+                   wget -q --spider "http://127.0.0.1/tools/$svc/health"; then
+                echo "::error::$svc 健康检查失败，部署中止"
+                exit 1
+              fi
+            done
+          EOF
+
+      # ---------- 部署后巡检：真域名能不能打开 ----------
+      - name: 线上地址巡检
+        run: pnpm check:urls
+        continue-on-error: false
+
+  # ============================================================
+  # 3. 每周固定动作：可用性巡检（对应 ROADMAP 的每周清单）
+  # ============================================================
+  weekly-check:
+    name: 每周可用性巡检
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm check:urls

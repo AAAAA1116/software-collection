@@ -1,0 +1,28 @@
+{
+  "name": "software-collection",
+  "private": true,
+  "version": "0.1.0",
+  "description": "个人软件集：AI 时代的产品实验室",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.3.4",
+  "scripts": {
+    "dev": "pnpm --filter @sc/hub dev",
+    "dev:tool": "pnpm --filter {tools/*} dev",
+    "build": "pnpm --filter @sc/hub build",
+    "preview": "pnpm --filter @sc/hub preview",
+    "new:tool": "node scripts/new-tool.mjs",
+    "check": "node scripts/check-deliverables.mjs",
+    "check:urls": "node scripts/check-urls.mjs",
+    "build:site": "node scripts/build-site.mjs",
+    "e2e:ddl": "node scripts/e2e-ddl.mjs",
+    "test:core": "node --test --experimental-strip-types tools/ddl-board/src/core.test.ts",
+    "verify:ddl": "node scripts/verify-ddl-fixes.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0",
+    "typescript": "^5.7.2"
+  }
+}

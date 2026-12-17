@@ -1,0 +1,22 @@
+packages:
+  - "apps/*"
+  - "tools/*"
+  - "packages/*"
+
+# 2G 内存机器：用 hoisted 减少 node_modules 体积与重复安装
+nodeLinker: hoisted
+
+# 国内镜像（本机 npmjs 不可达，npmmirror 正常）
+registry: https://registry.npmmirror.com
+preferOffline: true
+
+# esbuild 的 postinstall 会 spawnSync 校验二进制，在受限环境（CI 容器 / 沙箱）会被拒绝。
+# 平台二进制包（@esbuild/win32-x64 等）已随依赖自动下载，跳过校验不影响使用。
+ignoredBuiltDependencies:
+  - esbuild
+
+# 未执行的构建脚本不作为安装失败。
+# 注意：CI 上若想强制校验，可改回 true 并移除上面的 ignored 列表。
+strictDepBuilds: false
+allowBuilds:
+  esbuild: set this to true or false

@@ -1,0 +1,76 @@
+{
+  "$comment": "门户数据源。每个工具上线后必须在这里登记，否则门户不显示。字段说明见 docs/登记规则.md",
+  "owner": "个人软件集",
+  "repo": "",
+  "sites": [
+    { "name": "CF Pages", "base": "https://software-collection.pages.dev" },
+    { "name": "自建服务器", "base": "http://180.76.227.104" }
+  ],
+  "updatedAt": "2026-12-17",
+  "tools": [
+    {
+      "slug": "ddl-board",
+      "name": "DDL 汇总台",
+      "summary": "把散在微信群、教务系统、学习通的十几门课截止时间收进一个视图，按紧急度排。",
+      "status": "live",
+      "featured": true,
+      "flagship": false,
+      "url": "/tools/ddl-board/",
+      "source": "https://github.com/TODO/software_collection/tree/main/tools/ddl-board",
+      "pain": "十几门课的 ddl 散在微信群、教务系统、学习通，永远在赶最后一个才知道。",
+      "hours": 2.5,
+      "stack": [
+        "Vite",
+        "React",
+        "localStorage"
+      ],
+      "tags": [
+        "效率",
+        "学生向"
+      ]
+    },
+    {
+      "slug": "sql-explain-lens",
+      "name": "EXPLAIN 透镜",
+      "summary": "粘贴 SQL 和执行计划，用图讲清楚它到底走没走索引、慢在哪一步。",
+      "status": "planned",
+      "featured": true,
+      "flagship": true,
+      "url": "",
+      "source": "",
+      "pain": "EXPLAIN 的输出是一坨表格，看不出问题出在哪个节点。",
+      "hours": 0,
+      "stack": [
+        "Vite",
+        "React",
+        "SQL 解析"
+      ],
+      "tags": [
+        "开发辅助",
+        "数据库"
+      ],
+      "flagshipReason": "技术含量 5 分，可深挖解析器边界、大 schema 性能、缓存策略"
+    },
+    {
+      "slug": "hello-tool",
+      "name": "Hello Tool",
+      "summary": "Stage 0 用来验证流水线的空壳：真域名、真 CI、真 /health。",
+      "status": "archived",
+      "featured": false,
+      "flagship": false,
+      "url": "/tools/hello-tool/",
+      "source": "",
+      "pain": "无真实痛点，仅用于打通部署链路。",
+      "hours": 3,
+      "stack": [
+        "Vite",
+        "React",
+        "Docker"
+      ],
+      "tags": [
+        "基建"
+      ],
+      "archiveReason": "无真实使用场景，保留作为流水线冒烟测试用例"
+    }
+  ]
+}

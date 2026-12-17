@@ -1,0 +1,19 @@
+/* ============================================================
+   Cloudflare Pages 配置
+   
+   这是 wrangler 读取的配置文件。部署方式：
+     npx wrangler pages deploy apps/hub/dist --project-name=software-collection
+   
+   注意：本项目不用 CF 的构建能力——我们在本地/CI 构建好静态产物再上传。
+   原因：2G 服务器和 CF 免费构建都有时长限制，本地构建更可控。
+   ============================================================ */
+
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "software-collection",
+  "pages_build_output_dir": "./apps/hub/dist",
+  "compatibility_date": "2026-01-01",
+  "observability": {
+    "enabled": true
+  }
+}
