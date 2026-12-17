@@ -3,8 +3,14 @@
   "owner": "个人软件集",
   "repo": "",
   "sites": [
-    { "name": "CF Pages", "base": "https://software-collection.pages.dev" },
-    { "name": "自建服务器", "base": "http://180.76.227.104" }
+    {
+      "name": "CF Pages",
+      "base": "https://software-collection.pages.dev"
+    },
+    {
+      "name": "自建服务器",
+      "base": "http://180.76.227.104"
+    }
   ],
   "updatedAt": "2026-12-17",
   "tools": [
@@ -28,6 +34,20 @@
         "效率",
         "学生向"
       ]
+    },
+    {
+      "slug": "env-doctor",
+      "name": "环境体检",
+      "summary": "贴上报错，告诉你为什么错、怎么修、怎么验证；顺带生成重装系统时的环境复现脚本。",
+      "status": "live",
+      "featured": true,
+      "flagship": false,
+      "url": "/tools/env-doctor/",
+      "source": "https://github.com/TODO/software_collection/tree/main/tools/env-doctor",
+      "pain": "换台机器/重装系统，环境怎么配的想不起来；报错了搜半天也不知道到底哪里错了。",
+      "hours": 2.2,
+      "stack": ["Vite", "React", "规则引擎"],
+      "tags": ["开发辅助", "排错"]
     },
     {
       "slug": "sql-explain-lens",

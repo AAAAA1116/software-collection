@@ -1,0 +1,138 @@
+/* ============================================================
+   环境体检 · 端到端冒烟测试
+
+   验证三块能力在真实浏览器里都能用：
+   1. 报错诊断（命中 / 未命中 / 空输入）
+   2. 环境快照（解析 / 版本告警 / 复现脚本）
+   3. 规则库（搜索）
+   4. 移动端不溢出、无 console 错误
+
+   用法：node scripts/e2e-env-doctor.mjs
+   ============================================================ */
+
+import { chromium } from 'playwright'
+
+const BASE = process.env.ENV_DOCTOR_URL ?? 'http://127.0.0.1:4176/tools/env-doctor/'
+
+const RED = '\x1b[31m'
+const GREEN = '\x1b[32m'
+const RESET = '\x1b[0m'
+
+let failed = 0
+function check(name, ok, detail = '') {
+  if (ok) console.log(`${GREEN}✓${RESET} ${name}`)
+  else {
+    failed++
+    console.log(`${RED}✗${RESET} ${name} ${detail}`)
+  }
+}
+
+const CHANNELS = ['msedge', 'chrome']
+async function launchBrowser() {
+  for (const c of CHANNELS) {
+    try {
+      return await chromium.launch({ channel: c })
+    } catch {
+      /* next */
+    }
+  }
+  return await chromium.launch()
+}
+
+const browser = await launchBrowser()
+const page = await browser.newPage({ viewport: { width: 1100, height: 900 } })
+
+const errors = []
+page.on('console', (m) => {
+  if (m.type() === 'error') errors.push(m.text())
+})
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`))
+const badRequests = []
+page.on('response', (r) => {
+  if (r.status() >= 400) badRequests.push(`${r.status()} ${r.url()}`)
+})
+
+try {
+  console.log(`\n验证目标: ${BASE}\n`)
+
+  await page.goto(BASE, { waitUntil: 'networkidle' })
+  check('页面可打开', true)
+  check('标题包含「环境体检」', (await page.title()).includes('环境体检'))
+
+  /* ---------- 1. 报错诊断：命中 ---------- */
+  await page.locator('#err-input').fill(
+    'Error: listen EADDRINUSE: address already in use :::5173\n    at Server.setupListenHandle (node:net:1940:16)',
+  )
+  await page.getByRole('button', { name: '开始诊断' }).click()
+  await page.waitForTimeout(500)
+
+  const body = await page.locator('body').innerText()
+  check('诊断出「端口被占用」', body.includes('端口被占用'))
+  check('显示根因', body.includes('为什么错') || body.includes('根因'))
+  check('显示修复步骤', body.includes('怎么修'))
+  check('显示验证方式', body.includes('怎么确认'))
+
+  /* ---------- 2. 报错诊断：未命中不瞎猜 ---------- */
+  await page.locator('#err-input').fill('今天天气不错，一切正常')
+  await page.getByRole('button', { name: '开始诊断' }).click()
+  await page.waitForTimeout(400)
+  const body2 = await page.locator('body').innerText()
+  check('未命中时明确说明', body2.includes('没匹配到已知规则'))
+
+  /* ---------- 3. 报错诊断：空输入 ---------- */
+  await page.locator('#err-input').fill('')
+  await page.getByRole('button', { name: '开始诊断' }).click()
+  await page.waitForTimeout(300)
+  check('空输入有错误提示', (await page.getByRole('alert').count()) > 0)
+
+  /* ---------- 4. 环境快照 ---------- */
+  await page.getByRole('button', { name: '环境快照' }).click()
+  await page.waitForTimeout(300)
+
+  await page.locator('#snap-input').fill(
+    'node=v16.20.0\nnpm=8.19.0\npnpm=not found\ngit=git version 2.30.0',
+  )
+  await page.getByRole('button', { name: '分析' }).click()
+  await page.waitForTimeout(400)
+
+  const body3 = await page.locator('body').innerText()
+  check('解析出环境字段', body3.includes('v16.20.0'))
+  check('提示 Node 版本过旧', body3.includes('过旧') || body3.includes('低于'))
+  check('提示 pnpm 缺失', body3.includes('pnpm'))
+  check('生成复现脚本', body3.includes('复现脚本'))
+  check('复现脚本含安装 Node 步骤', body3.includes('安装 Node'))
+
+  /* ---------- 5. 规则库 ---------- */
+  await page.getByRole('button', { name: /规则库/ }).click()
+  await page.waitForTimeout(300)
+  const body4 = await page.locator('body').innerText()
+  check('规则库显示条数', /\d+ 条/.test(body4))
+
+  await page.locator('input[placeholder="搜索规则…"]').fill('端口')
+  await page.waitForTimeout(300)
+  const body5 = await page.locator('body').innerText()
+  check('规则搜索生效', body5.includes('端口被占用'))
+
+  /* ---------- 6. 移动端 ---------- */
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(300)
+  const overflow = await page.evaluate(() => document.body.scrollWidth)
+  check('移动端无横向溢出', overflow <= 392, `scrollWidth=${overflow}`)
+
+  /* ---------- 7. 无错误 ---------- */
+  check('无 console 错误', errors.length === 0, errors.slice(0, 2).join(' | '))
+  check('无失败请求', badRequests.length === 0, badRequests.slice(0, 2).join(' | '))
+} catch (err) {
+  failed++
+  console.log(`${RED}✗ 测试中断：${err.message}${RESET}`)
+} finally {
+  await browser.close()
+}
+
+console.log('')
+if (failed > 0) {
+  console.log(`${RED}${failed} 项失败${RESET}\n`)
+  process.exit(1)
+} else {
+  console.log(`${GREEN}全部通过${RESET}\n`)
+}

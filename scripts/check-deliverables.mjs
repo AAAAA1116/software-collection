@@ -112,6 +112,32 @@ async function checkManifest() {
     problems.push(`首页精选 ${featured.length} 个，超过上限 8（见 PROJECT_GUIDE §6）`)
   }
 
+  // 重复 slug 检测：new:tool 会自动追加 manifest 条目，
+  // 如果之后又手动加了一遍，就会出现两条同 slug → 门户渲染重复卡片。
+  const seen = new Map()
+  for (const t of manifest.tools) {
+    seen.set(t.slug, (seen.get(t.slug) ?? 0) + 1)
+  }
+  for (const [slug, count] of seen) {
+    if (count > 1) {
+      problems.push(`manifest 里 ${slug} 出现 ${count} 次（重复条目，删掉多余的）`)
+    }
+  }
+
+  // 每个工具目录都应该在 manifest 里登记过
+  try {
+    const dirs = (await readdir(TOOLS_DIR, { withFileTypes: true }))
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+    for (const d of dirs) {
+      if (!seen.has(d)) {
+        problems.push(`${d}: 工具目录存在但 manifest 里没登记（门户看不到）`)
+      }
+    }
+  } catch {
+    // tools 目录不存在，忽略
+  }
+
   for (const t of manifest.tools) {
     if (t.status === 'archived' && !t.archiveReason) {
       problems.push(`${t.slug}: 已归档但没写 archiveReason`)

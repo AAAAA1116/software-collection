@@ -19,7 +19,10 @@
     "build:site": "node scripts/build-site.mjs",
     "e2e:ddl": "node scripts/e2e-ddl.mjs",
     "test:core": "node --test --experimental-strip-types tools/ddl-board/src/core.test.ts",
-    "verify:ddl": "node scripts/verify-ddl-fixes.mjs"
+    "verify:ddl": "node scripts/verify-ddl-fixes.mjs",
+    "test:env-doctor": "node --test --experimental-strip-types tools/env-doctor/src/core.test.ts",
+    "e2e:env-doctor": "node scripts/e2e-env-doctor.mjs",
+    "test:all": "pnpm test:core && pnpm test:env-doctor"
   },
   "devDependencies": {
     "playwright": "^1.66.0",
