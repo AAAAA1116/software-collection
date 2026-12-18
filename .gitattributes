@@ -1,0 +1,26 @@
+# ============================================================
+# 行尾锁定
+#
+# 背景（2026-12-18 实测踩到）：
+# 本机 git 设了 core.autocrlf=true，checkout 时会把 .sh 转成 CRLF。
+# 上传到 Linux 后 bash 遇到 `then\r` 报 "syntax error: unexpected end of file"，
+# 部署脚本尾部校验直接没跑完。
+#
+# 所以：shell 脚本、Dockerfile、nginx 配置这些「给 Linux 看」的文件，
+# 必须强制 LF —— 不依赖开发机的 git 配置。
+# ============================================================
+
+# 给 Linux 执行/解析的文件：永远 LF
+*.sh        text eol=lf
+*.service   text eol=lf
+*.conf      text eol=lf
+Dockerfile  text eol=lf
+
+# 其余按平台默认即可
+*.ts        text
+*.tsx       text
+*.css       text
+*.md        text
+*.json      text
+*.mjs       text
+*.js        text
