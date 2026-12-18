@@ -134,10 +134,20 @@ software_collection/
 | 阶段 | 状态 |
 |---|---|
 | Stage 0 基建就绪 | ✅ 完成（公网已上线） |
-| Stage 1 单点闭环 | 🟡 ddl-board 已上线，待真实使用迭代 |
-| Stage 2 节奏起飞 | ⚪ |
-| Stage 3 矩阵展示 | ⚪ |
+| Stage 1 单点闭环 | ✅ 通过（真实使用→反馈→迭代闭环已跑通） |
+| Stage 2 节奏起飞 | ✅ **达标：5 个工具，平均 2.34h/工具** |
+| Stage 3 矩阵展示 | ⚪ 下一步 |
 | Stage 4 旗舰抗打 | ⚪ |
+
+**已上线工具**（5 个）：
+
+| 工具 | 说明 | 工时 |
+|---|---|---|
+| [DDL 汇总台](https://software-collection.pages.dev/tools/ddl-board/) | 十几门课截止时间收进一个视图，按紧急度排 | 2.5h |
+| [环境体检](https://software-collection.pages.dev/tools/env-doctor/) | 贴报错→根因/修法/验证；环境快照+复现脚本；28 条规则 | 2.2h |
+| [EXPLAIN 透镜](https://software-collection.pages.dev/tools/sql-explain-lens/) ⭐旗舰 | MySQL 执行计划解析+诊断+计划树 | 2.5h |
+| [日志分拣](https://software-collection.pages.dev/tools/log-triage/) | 日志聚类+突增检测 | 2.2h |
+| [API Mock 工作室](http://180.76.227.104/tools/api-mock-studio/) | 真实 mock 服务：配路由→curl 可调 | 2.3h |
 
 详见 [ROADMAP.md](ROADMAP.md)。
 
