@@ -502,6 +502,189 @@ export const RULES: Rule[] = [
     ],
     verify: '`date` 显示正确时间；TLS 请求恢复正常',
   },
+
+  /* ---------------- 协作与版本控制 ---------------- */
+  {
+    id: 'git-push-rejected',
+    title: 'Git push 被拒（non-fast-forward / fetch first）',
+    severity: 'warning',
+    tags: ['Git', '协作'],
+    patterns: [
+      'failed to push some refs',
+      '\\[rejected\\].*\\(fetch first\\)',
+      '\\[rejected\\].*\\(non-fast-forward\\)',
+      'Updates were rejected because the remote contains work',
+      'Updates were rejected because the tip of your current branch is behind',
+      'non-fast-forward',
+    ],
+    cause:
+      '远端分支上有你本地没有的提交（别人先推了，或你在另一台机器上推过），' +
+      '而你这次的 push 不是快进（fast-forward）。Git 不会替你合并远端历史，' +
+      '所以直接拒绝，避免覆盖别人的提交。**这是历史分叉，不是网络问题**——重试多少次结果都一样。',
+    fixes: [
+      '先拉再推（推荐，保留两边历史并生成一次合并提交）：`git pull --rebase origin <分支名>`，有冲突就解决掉，再 `git push`',
+      '看清远端多了什么：`git log --oneline HEAD..origin/<分支名>`，确认没有不该覆盖的提交',
+      '确认远端内容可以丢弃（例如只有你自己推过、推错了）：`git push --force-with-lease`；**不要用 `git push --force`**，它会静默删掉别人新推的提交',
+      '长期习惯：开工先 `git pull --rebase`，小步提交，缩短分叉窗口',
+      '如果推的是受保护分支：改推特性分支，走 PR/MR 合并',
+    ],
+    verify:
+      '`git push` 输出 `... -> <分支>` 且不再出现 `[rejected]`；`git status -sb` 首行不再带 `[behind N]`',
+    note:
+      '同样是 `rejected` 要分清后缀：`non-fast-forward` 是历史分叉；`fetch first` 是远端有新提交；`pre-receive hook declined` 是服务端分支保护策略拒绝，改配置或走 PR，跟本地历史无关。`--force-with-lease` 比 `--force` 安全：远端若在你拉取后又被更新，它会拒绝覆盖。',
+  },
+  {
+    id: 'git-merge-conflict',
+    title: 'Git 合并冲突（CONFLICT / 冲突标记）',
+    severity: 'warning',
+    tags: ['Git', '合并'],
+    patterns: [
+      'CONFLICT \\(content\\): Merge conflict in',
+      'CONFLICT \\(add/add\\)',
+      'CONFLICT \\(modify/delete\\)',
+      'Automatic merge failed; fix conflicts and then commit',
+      '<<<<<<< ',
+      'both modified:',
+    ],
+    cause:
+      '两个分支从同一个祖先分叉后改了同一文件的同一段，Git 无法自动判断该留哪一边，' +
+      '只能把两边内容都写进文件，用 `<<<<<<<` / `=======` / `>>>>>>>` 标出边界，' +
+      '并把文件标成未合并（`git status` 里是 `UU` / `both modified`）。' +
+      '**冲突不是工具坏了，是 Git 在等你做决定**；不解决就 `git commit` 会被拒。',
+    fixes: [
+      '看冲突文件：`git status`，找 `both modified:` / `UU` 开头的行',
+      '打开文件，删掉 `<<<<<<<`、`=======`、`>>>>>>>` 标记行，保留正确内容或手动合并两边',
+      '标记已解决：`git add <文件>`；全部解决后 `git commit`（`rebase` 场景改用 `git rebase --continue`）',
+      '想放弃这次合并回到干净状态：`git merge --abort`（rebase 用 `git rebase --abort`）',
+      '图形工具：`git mergetool`，或 VS Code 的冲突编辑器（Accept Current / Incoming / Both）',
+      '防再犯：小步提交、频繁 `git pull --rebase`；锁文件/构建产物别进版本库，或给生成物配 `.gitattributes` 合并策略',
+    ],
+    verify:
+      '`git status` 不再出现 `both modified` / `UU`；`grep -n "<<<<<<<" <冲突文件>` 无输出；`git commit` 或 `git rebase --continue` 成功走完',
+    note:
+      '解决完一定重跑测试/构建：Git 只保证文本层面合上了，语义冲突（两边各改一半逻辑）它发现不了。',
+  },
+
+  /* ---------------- Python / 数据库 ---------------- */
+  {
+    id: 'pip-externally-managed',
+    title: 'pip 安装被 PEP 668 拦下（externally-managed-environment）',
+    severity: 'blocking',
+    tags: ['Python', 'pip', 'Linux'],
+    patterns: [
+      'externally-managed-environment',
+      'This environment is externally managed',
+      'externally managed',
+      'PEP 668',
+    ],
+    cause:
+      'Debian 12 / Ubuntu 23.04 之后的系统 Python 里放了 `/usr/lib/python3.*/EXTERNALLY-MANAGED` 标记文件，' +
+      'pip 看到它就拒绝往系统 site-packages 装包。目的是隔离两个包管理器：pip 装的包 apt 不认识，' +
+      'apt 升级时可能覆盖它；而 apt 自己依赖系统 Python，装乱了会连系统工具一起坏。' +
+      '**所以这不是权限问题，加 `sudo` 只会更糟。**',
+    fixes: [
+      '首选：给项目建虚拟环境 `python3 -m venv .venv`，激活后 pip 装进 venv：Linux/mac `source .venv/bin/activate`，Windows `.venv\\Scripts\\activate`',
+      '在 venv 里安装：`pip install -r requirements.txt`；装完用 `python -c "import sys; print(sys.prefix)"` 确认前缀是项目里的 `.venv`',
+      '只装命令行工具（如 `ruff`、`httpie`）：用 `pipx install <工具>`，它会自动建独立 venv 并暴露命令',
+      '要装系统级 Python 库：用系统包管理器 `sudo apt install python3-<包名>`',
+      '万不得已（仅限一次性容器 / CI）：`pip install --break-system-packages <包>`，更该做的是把虚拟环境写进 Dockerfile',
+    ],
+    verify:
+      '`python3 -m pip --version` 的路径在 `.venv` 里；`pip install -r requirements.txt` 不再报 `externally-managed-environment`；`python3 -c "import <包>"` 能导入',
+    note:
+      '`--break-system-packages` 是给容器/临时环境留的逃生口，不是修复方案——名字本身就在提醒它会绕过系统对包完整性的保护。',
+  },
+  {
+    id: 'sqlite-database-locked',
+    title: 'SQLite 数据库被锁（database is locked / SQLITE_BUSY）',
+    severity: 'blocking',
+    tags: ['数据库', 'SQLite', '并发'],
+    patterns: [
+      'database is locked',
+      'database table is locked',
+      'SQLITE_BUSY',
+      'ERR_SQLITE_ERROR.*locked',
+    ],
+    cause:
+      'SQLite 同一时刻只允许一个写事务（读可以并发，写不行）。' +
+      '默认 `busy_timeout` 是 0：A 连接开了写事务还没提交，B 连接来写不会排队等，直接抛 `SQLITE_BUSY`。' +
+      '常见触发：某个连接 `BEGIN` 后忘了 `COMMIT`/`ROLLBACK`；一个请求里同时开两个连接写同一个库；' +
+      '或事务里夹了慢操作（网络请求、大循环）把锁持太久。**这是事务锁，不是文件系统权限锁。**',
+    fixes: [
+      '先把写连接收敛成 1 个（单进程单连接写），确认是不是自己代码里两个 `DatabaseSync` 同时写同一文件',
+      '给连接设等待时间，而不是立刻失败：`db.exec("PRAGMA busy_timeout = 5000")`；node:sqlite 也可 `new DatabaseSync(file, { timeout: 5000 })`',
+      '开 WAL 让读写不互相挡：`PRAGMA journal_mode = WAL`（持久生效，设一次即可）',
+      '检查事务成对：每个 `BEGIN` 必须有 `COMMIT` 或 `ROLLBACK`，异常分支用 `try/finally` 兜底；别让事务跨 `await` 长时间持有',
+      '把事务拆短：先查完数据再开写事务，事务里不做慢计算/网络 IO',
+      '多进程/多实例部署就别把 SQLite 当写库：单文件库适配单写者，横向扩展需要外部数据库',
+    ],
+    verify:
+      '两个连接并发写不再抛 `database is locked`；`PRAGMA journal_mode` 返回 `wal`、`PRAGMA busy_timeout` 返回 5000；接口压测无 SQLITE_BUSY',
+    note:
+      '实测（node:sqlite）：默认 `busy_timeout=0`、`journal_mode=delete`，第二个连接写入 0ms 内就报 `ERR_SQLITE_ERROR: database is locked`；加 `timeout: 5000` 后会等锁释放，超时约 5 秒才失败。',
+  },
+
+  /* ---------------- 容器与依赖完整性 ---------------- */
+  {
+    id: 'docker-build-copy-failed',
+    title: 'docker build 找不到 COPY 的文件（构建上下文不对）',
+    severity: 'blocking',
+    tags: ['Docker', '构建', '部署'],
+    patterns: [
+      'COPY failed:',
+      'file not found in build context',
+      'failed to compute cache key',
+      'failed to calculate checksum of ref',
+      'excluded by \\.dockerignore',
+      'Forbidden path outside the build context',
+    ],
+    cause:
+      'Dockerfile 里 `COPY` 的源路径**相对于构建上下文**（`docker build` 最后那个参数，通常是 `.`），' +
+      '不是相对于 Dockerfile 所在目录。三种常见原因：① 在错误目录执行 build，上下文里没有那个文件；' +
+      '② `.dockerignore` 把 `node_modules`/`dist` 之类排掉了，Dockerfile 却正好 COPY 了它；' +
+      '③ 想 COPY 上下文之外的文件（`COPY ../shared`）——上下文之外的文件根本不会发给 daemon，`..` 在 COPY 里非法。',
+    fixes: [
+      '确认上下文目录：在仓库根目录执行 `docker build -f tools/<slug>/Dockerfile .`，让要 COPY 的目录都在上下文中',
+      '逐个核对 `COPY <src> <dest>` 的 `<src>` 相对上下文真实存在：`ls <上下文>/<src>`',
+      '检查 `.dockerignore`：`cat .dockerignore`；被排掉的目录要么别 COPY（依赖在容器里 `RUN pnpm install` 生成），要么从 ignore 里移除',
+      'monorepo 共享包用上下文根路径：`COPY packages/ui ./packages/ui`，不要写 `../packages/ui`',
+      '需要用另一个构建阶段产出的文件：用多阶段构建 + `COPY --from=<stage> <src> <dest>`',
+    ],
+    verify:
+      '`docker build -f <Dockerfile> .` 全流程通过；`docker build --progress=plain -f <Dockerfile> .` 里每个 COPY 步骤都成功',
+    note:
+      '`failed to compute cache key` 是 BuildKit 计算 COPY 源文件校验和时失败，真实含义就是「源文件不在上下文里」；它和网络、daemon 没关系。',
+  },
+  {
+    id: 'integrity-mismatch',
+    title: '包校验和不匹配（EINTEGRITY / 缓存或镜像内容不对）',
+    severity: 'blocking',
+    tags: ['依赖', '安全', 'pnpm/npm'],
+    patterns: [
+      'EINTEGRITY',
+      'ERR_PNPM_TARBALL_INTEGRITY',
+      'Unexpected tarball checksum',
+      'integrity checksum failed',
+      'Integrity check failed for',
+      'shasum check failed',
+    ],
+    cause:
+      'lockfile / 缓存里记录的哈希（sha512）和实际拿到的 tarball 内容对不上。' +
+      '高频原因不是被黑：① 上次下载中断，缓存里留下损坏的 tarball；' +
+      '② 镜像源/代理缓存返回了旧内容或错误内容；③ lockfile 与 registry 上的版本真的不一致；' +
+      '④ 私有源重新发布了同版本包。**哈希是供应链完整性的最后一道门，校验失败说明「这不是你锁定的那个文件」。**',
+    fixes: [
+      '清掉对应包的缓存再装：npm 用 `npm cache verify`（必要时 `npm cache clean --force`），pnpm 用 `pnpm store prune`，再删掉 `node_modules/<包>` 重装',
+      '确认源没被换过：`npm config get registry` / `pnpm config get registry`；别在 npmjs 和国内镜像之间来回切',
+      '缓存无关时删掉 `node_modules` 重装；若确认是 lockfile 记录错了（例如私有源重发过同版本），只删该包的 entry 重新解析，并 review diff 确认版本没漂移，不要整个删 lockfile 了事',
+      '怀疑包被改：`npm view <包>@<版本> dist.integrity` 与 lockfile 里记录的 integrity 逐字比对',
+      'CI 上固定源 + 保留 lockfile，用 `npm ci` / `pnpm install --frozen-lockfile`，别在 CI 里装 `latest`',
+    ],
+    verify:
+      '`pnpm install --frozen-lockfile`（或 `npm ci`）不再报 EINTEGRITY；`npm view <包>@<版本> dist.integrity` 与 lockfile 一致；构建通过',
+    note:
+      '不要靠删 lockfile 里的 integrity 字段、删 `pnpm-lock.yaml` 或换一个不校验的源来「绕过」：那等于接受「服务器返回什么就用什么」，正是供应链攻击想要的。',
+  },
 ]
 
 /* 记录的收集命令：用户复制执行后把输出贴回来 */

@@ -2,6 +2,33 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.1.1] - 2026-12-18
+
+**规则库扩充**：22 → 28 条。由**无对话记忆的新代理**完成（任务说明见 `docs/交给新会话干活.md`），
+主会话验收后合并。
+
+### Added
+
+- 6 条新规则，覆盖此前空白的类别：
+
+| 规则 | 类别 | 说明 |
+|---|---|---|
+| `git-push-rejected` | 版本控制 | push 被拒（non-fast-forward / fetch first）；区分 `--force` 与 `--force-with-lease` |
+| `git-merge-conflict` | 版本控制 | 合并冲突；含冲突标记清理与 `git add` 流程 |
+| `pip-externally-managed` | Python | PEP 668 拦截；强调「不是权限问题，加 sudo 更糟」 |
+| `sqlite-database-locked` | 数据库 | SQLite 写锁；`busy_timeout=0` 是根因，WAL + 缩短事务 |
+| `docker-build-copy-failed` | 容器 | COPY 源路径相对「构建上下文」，不是 Dockerfile 目录 |
+| `integrity-mismatch` | 依赖安全 | EINTEGRITY；强调不能靠删 integrity 字段绕过校验 |
+
+- 测试 37 → **47 个**（新增 10 个用例，含 `fetch first` / `non-fast-forward` / `SQLITE_BUSY` / COPY failed 等变体）
+
+### 说明
+
+- 其中 4 条规则的报错原文是**实测复现**的（git push/merge 临时仓实测、`node:sqlite` 实测默认锁行为、pip 真实输出）；
+  docker 与 EINTEGRITY 用官方格式文本，未实际触发（受限环境无 daemon / 未损坏缓存）——已在规则 note 里标注判断依据。
+- 验收（主会话独立复跑）：单测 47/47、构建通过、`pnpm check` 通过、
+  `scripts/audit-rules.mjs` 审计 28 条全部合格、6 条新规则实测命中且对普通文本无误伤。
+
 ## [0.1.0] - 2026-12-17
 
 首个可用版本，已上线。
@@ -25,7 +52,7 @@
 
 ### Technical
 
-- 37 个单元测试（含「规则库健康度」元测试：每条必须有 cause/fixes、正则必须能编译、supersedes 引用必须存在）
+- 47 个单元测试（含「规则库健康度」元测试：每条必须有 cause/fixes、正则必须能编译、supersedes 引用必须存在）
 - 19 项 Playwright 端到端测试（真实输入报错 → 点诊断 → 校验输出）
 - 纯静态部署（零后端），产物 265KB / gzip 85KB
 - 内嵌 SVG favicon（避免浏览器自动请求 404）

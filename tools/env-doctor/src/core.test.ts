@@ -132,6 +132,109 @@ Permissions 0644 for '/home/user/.ssh/id.pem' are too open.`,
     const r = diagnose(`Uncaught SyntaxError: Unexpected token '<'`)
     assert.ok(r.matches.some((m) => m.rule.id === 'deploy-404-base'))
   })
+
+  test('Git push 被拒（真实原文，本机复现）', () => {
+    const r = diagnose(
+      `To C:/Users/Administrator/AppData/Local/Temp/git-push-probe/remote.git
+ ! [rejected]        main -> main (fetch first)
+error: failed to push some refs to 'C:/Users/Administrator/AppData/Local/Temp/git-push-probe/remote.git'
+hint: Updates were rejected because the remote contains work that you do not
+hint: have locally. This is usually caused by another repository pushing to
+hint: the same ref. If you want to integrate the remote changes, use
+hint: 'git pull' before pushing again.
+hint: See the 'Note about fast-forwards' in 'git push --help' for details.`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'git-push-rejected'))
+  })
+
+  test('Git push 被拒（non-fast-forward 变体）', () => {
+    const r = diagnose(
+      `To https://github.com/TODO/software_collection.git
+ ! [rejected]        main -> main (non-fast-forward)
+error: failed to push some refs to 'https://github.com/TODO/software_collection.git'
+hint: Updates were rejected because the tip of your current branch is behind
+hint: its remote counterpart.`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'git-push-rejected'))
+  })
+
+  test('Git 合并冲突（真实原文，本机复现）', () => {
+    const r = diagnose(
+      `Auto-merging f.txt
+CONFLICT (content): Merge conflict in f.txt
+Automatic merge failed; fix conflicts and then commit the result.`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'git-merge-conflict'))
+  })
+
+  test('pip 被 PEP 668 拦下（真实原文）', () => {
+    const r = diagnose(
+      `error: externally-managed-environment
+
+× This environment is externally managed
+╰─> To install Python packages system-wide, try apt install
+    python3-xyz, where xyz is the package you are trying to
+    install.
+
+    If you wish to install a non-Debian-packaged Python package,
+    create a virtual environment using python3 -m venv path/to/venv.
+    Then use path/to/venv/bin/python and path/to/venv/bin/pip.`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'pip-externally-managed'))
+  })
+
+  test('SQLite 被锁（真实原文，本机 node:sqlite 复现）', () => {
+    const r = diagnose(
+      `Error: database is locked
+    at Object.<anonymous> (C:\\app\\probe.cjs:10:45)
+    at Module._compile (node:internal/modules/cjs/loader:1761:14)
+name=Error code=ERR_SQLITE_ERROR errcode=5 errstr=database is locked`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'sqlite-database-locked'))
+  })
+
+  test('SQLite 被锁（SQLITE_BUSY 原始错误码）', () => {
+    const r = diagnose(
+      `sqlite3.OperationalError: database is locked
+SQLITE_BUSY: unable to execute statement`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'sqlite-database-locked'))
+  })
+
+  test('docker build 找不到 COPY 的文件（真实原文）', () => {
+    const r = diagnose(
+      `[build 3/5] COPY package.json pnpm-lock.yaml ./
+------
+ > [build 3/5] COPY package.json pnpm-lock.yaml ./:
+------
+ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref 9f6f5b2c-4a1e-4c3d-9a7b-8f7e6d5c4b3a::q1w2e3r4: "/pnpm-lock.yaml": not found`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'docker-build-copy-failed'))
+  })
+
+  test('docker build 找不到 COPY 的文件（COPY failed 变体）', () => {
+    const r = diagnose(
+      `COPY failed: file not found in build context or excluded by .dockerignore: stat tools/env-doctor/dist: file does not exist`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'docker-build-copy-failed'))
+  })
+
+  test('包校验和不匹配（真实原文，npm ERR! EINTEGRITY）', () => {
+    const r = diagnose(
+      `npm ERR! code EINTEGRITY
+npm ERR! sha512-8m2nQr1T5jZ0c9fYb3k2xQhJ7wGZ1o0pV6yL4sK8aN2dR5tU7vW9xY1zA3bC5dE7fG9hI1jK3lM5nO7pQ9rS1tU3vW5xY7zA9bC1dE3fG5hI7jK9lM1nO3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hI3jK5lM7nO9pQ integrity checksum failed when using sha512: wanted sha512-8m2n... but got sha512-Zx9y... . (123456 bytes)`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'integrity-mismatch'))
+  })
+
+  test('包校验和不匹配（pnpm 的 Unexpected tarball checksum）', () => {
+    const r = diagnose(
+      `ERR_PNPM_TARBALL_INTEGRITY  Unexpected tarball checksum
+  Expected: sha512-abc123...
+  Received: sha512-def456...`,
+    )
+    assert.ok(r.matches.some((m) => m.rule.id === 'integrity-mismatch'))
+  })
 })
 
 describe('诊断：排序与去重', () => {
