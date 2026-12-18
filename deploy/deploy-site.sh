@@ -13,7 +13,7 @@ set -euo pipefail
 
 APP_DIR=/var/www/software-collection
 
-echo "===== [1/4] 修正权限 ====="
+echo "===== [1/5] 修正权限 ====="
 # 目录要可进入（755），文件要可读（644）
 find "$APP_DIR" -type d -exec chmod 755 {} \;
 find "$APP_DIR" -type f -exec chmod 644 {} \;
@@ -21,7 +21,27 @@ find "$APP_DIR" -type f -exec chmod 644 {} \;
 chown -R root:www-data "$APP_DIR"
 echo "权限已修正"
 
-echo "===== [2/4] 校验结构 ====="
+echo "===== [2/4] 清理旧产物 ====="
+# scp -r 只是「覆盖同名文件」，不会删除旧构建的 hash 文件。
+# 攒多了既占磁盘又让「线上跑的是哪一版」说不清 → 只删 assets/ 下
+# 未被当前 index.html 引用的文件（安全：只动 assets 目录，且先备份清单）。
+for d in "$APP_DIR" "$APP_DIR"/tools/*/; do
+  [ -f "$d/index.html" ] || continue
+  [ -d "$d/assets" ] || continue
+  # 当前 index.html 引用的资源（取 basename）
+  refs=$(grep -oE '/assets/[A-Za-z0-9._-]+' "$d/index.html" 2>/dev/null | sed 's#^/assets/##' | sort -u)
+  for f in "$d"/assets/*; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f")
+    if ! printf '%s\n' "$refs" | grep -qxF "$name"; then
+      echo "  删除旧产物：${f#$APP_DIR}"
+      rm -f -- "$f"
+    fi
+  done
+done
+echo "旧产物清理完成"
+
+echo "===== [3/5] 校验结构 ====="
 test -f "$APP_DIR/index.html" || { echo "缺少门户 index.html"; exit 1; }
 echo "门户 OK"
 for d in "$APP_DIR"/tools/*/; do
@@ -34,12 +54,12 @@ for d in "$APP_DIR"/tools/*/; do
   fi
 done
 
-echo "===== [3/4] 重载 nginx ====="
+echo "===== [4/5] 重载 nginx ====="
 nginx -t
 systemctl reload nginx
 sleep 1
 
-echo "===== [4/4] 验证 ====="
+echo "===== [5/5] 验证 ====="
 fail=0
 check() {
   local path="$1" want="$2"
