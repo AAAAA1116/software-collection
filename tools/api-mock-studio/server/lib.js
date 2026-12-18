@@ -6,6 +6,29 @@
    把纯函数放这里，两边都能用，且能被单测覆盖。
    ============================================================ */
 
+import { randomUUID } from 'node:crypto'
+
+/** 后端只接受这 5 个方法；前端下拉框只是 UI，API 直连也必须过这一关 */
+export const ALLOWED_METHODS = Object.freeze(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
+const ALLOWED_METHOD_SET = new Set(ALLOWED_METHODS)
+
+/** 小写 get / 前后空格统一成 GET；不做任意字符串透传 */
+export function normalizeMethod(value) {
+  return String(value ?? 'GET').trim().toUpperCase()
+}
+
+export function isAllowedMethod(method) {
+  return ALLOWED_METHOD_SET.has(method)
+}
+
+/**
+ * owner key 是浏览器本地随机生成的 bearer 串。
+ * 只允许 URL-safe 字符，长度至少 16（避免用户手填 "1" 这种可枚举 key）。
+ */
+export function isValidOwnerKey(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(value)
+}
+
 /**
  * 把 /users/:id 与 /users/42 匹配，返回参数对象；不匹配返回 null
  */
@@ -21,7 +44,21 @@ export function matchPath(pattern, actual) {
     if (p.startsWith(':')) {
       const name = p.slice(1)
       if (!name || !a) return null
-      params[name] = decodeURIComponent(a)
+      let decoded
+      try {
+        decoded = decodeURIComponent(a)
+      } catch {
+        // 非法百分号编码：当成不匹配，交给 404/405，而不是抛 500
+        return null
+      }
+      // 用 defineProperty 而不是 params[name] = ...
+      // 防止参数名正好是 __proto__ / constructor 时改到对象原型
+      Object.defineProperty(params, name, {
+        value: decoded,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
     } else if (p !== a) {
       return null
     }
@@ -54,22 +91,64 @@ export function findRoute(routes, method, urlPath) {
 }
 
 /**
- * 把 {{name}} 替换成路径参数值。
- * 只做字符串替换，不做表达式求值——安全边界。
+ * 路径命中、但方法不命中时，列出该路径实际允许的方法。
+ * 用于 405 + Allow，而不是笼统的 404。
  */
-export function interpolate(value, params) {
-  if (typeof value === 'string') {
-    return value.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, name) =>
-      name in params ? params[name] : `{{${name}}}`,
-    )
+export function allowedMethodsForPath(routes, urlPath) {
+  const found = new Set()
+  for (const r of routes) {
+    if (r.path === urlPath || matchPath(r.path, urlPath)) found.add(r.method)
   }
-  if (Array.isArray(value)) return value.map((v) => interpolate(v, params))
+  // 固定方法按 HTTP 语义顺序；历史脏数据里的 FOO 之类的排在后面
+  return [
+    ...ALLOWED_METHODS.filter((m) => found.has(m)),
+    ...[...found].filter((m) => !ALLOWED_METHOD_SET.has(m)).sort(),
+  ]
+}
+
+/** {{name}} / {{name|默认值}} / {{now}} / {{uuid}} 的匹配器 */
+const TEMPLATE_RE = /\{\{\s*([a-zA-Z0-9_]+)\s*(?:\|\s*([^{}]*?)\s*)?\}\}/g
+
+function interpolateString(value, params, context) {
+  return value.replace(TEMPLATE_RE, (raw, name, fallback) => {
+    if (Object.prototype.hasOwnProperty.call(params, name)) {
+      return String(params[name])
+    }
+    if (name === 'now') {
+      context.now ??= new Date().toISOString()
+      return context.now
+    }
+    if (name === 'uuid') {
+      context.uuid ??= randomUUID()
+      return context.uuid
+    }
+    if (fallback !== undefined) return fallback
+    // 未定义且没有默认值：保持原样，不变成 undefined
+    return `{{${name}}}`
+  })
+}
+
+function interpolateValue(value, params, context) {
+  if (typeof value === 'string') return interpolateString(value, params, context)
+  if (Array.isArray(value)) return value.map((v) => interpolateValue(v, params, context))
   if (value && typeof value === 'object') {
     const out = {}
-    for (const [k, v] of Object.entries(value)) out[k] = interpolate(v, params)
+    for (const [k, v] of Object.entries(value)) out[k] = interpolateValue(v, params, context)
     return out
   }
   return value
+}
+
+/**
+ * 把 {{name}} 替换成路径参数值；支持 {{name|默认值}}、{{now}}、{{uuid}}。
+ * 只做字符串替换，不做表达式求值——安全边界。
+ *
+ * options.now / options.uuid 可注入，方便单测；不传时一次 interpolate
+ * 调用内 ${now} 取值一致、${uuid} 取值一致。
+ */
+export function interpolate(value, params = {}, options = {}) {
+  const context = { now: options.now, uuid: options.uuid }
+  return interpolateValue(value, params, context)
 }
 
 /** 过滤掉会导致响应拆分/安全问题的 header */
@@ -83,6 +162,43 @@ export function sanitizeHeaders(h) {
     out[k] = v.slice(0, 500)
   }
   return out
+}
+
+/** 日志里只留键名，不留值——避免把 Authorization / owner key 写进日志 */
+export function headerKeys(headers) {
+  if (!headers || typeof headers !== 'object') return []
+  return Object.keys(headers).slice(0, 60)
+}
+
+/** 请求体/查询串写日志前截断，避免一条日志撑爆内存 */
+export function truncateText(value, maxLength) {
+  const text = String(value ?? '')
+  if (text.length <= maxLength) return { text, truncated: false }
+  return { text: text.slice(0, Math.max(0, maxLength)), truncated: true }
+}
+
+/**
+ * 404 提示只列调用者自己的路由，且限制条数/总长度。
+ * 不再把所有人的路由表拼接回显。
+ */
+export function buildRouteHint(routes, { maxItems = 5, maxChars = 260 } = {}) {
+  if (!Array.isArray(routes) || routes.length === 0) return null
+  const shown = []
+  let length = 0
+  for (const route of routes) {
+    if (shown.length >= maxItems) break
+    const item = `${route.method} ${route.path}`
+    const nextLength = length + (shown.length > 0 ? 3 : 0) + item.length
+    if (shown.length > 0 && nextLength > maxChars) break
+    shown.push(item)
+    length = nextLength
+  }
+  if (shown.length === 0) return null
+
+  const remaining = routes.length - shown.length
+  let hint = `可用路由：${shown.join(' | ')}`
+  if (remaining > 0) hint += ` …等共 ${routes.length} 条`
+  return truncateText(hint, maxChars + 24).text
 }
 
 export function isValidRoute(r) {

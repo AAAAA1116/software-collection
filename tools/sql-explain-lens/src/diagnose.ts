@@ -101,8 +101,8 @@ export function diagnose(plan: PlanNode): Diagnosis {
           tier === 'info'
             ? '通常不需要改。如果这张表以后会涨到几万行以上，再考虑给过滤列加索引。'
             : node.possibleKeys.length > 0
-              ? `possible_keys 里有候选索引（${node.possibleKeys.join(', ')}），但优化器没选——` +
-                '先看条件列的类型是否和索引一致（隐式转换）、是否用了函数包裹列、或统计信息过期（ANALYZE TABLE）。'
+              ? `possible_keys 里有候选索引（${node.possibleKeys.join(', ')}）但没被选中 —— ` +
+                '原因和排查步骤见下面「有候选索引但优化器没用」那张卡，这里不重复。'
               : '给 WHERE / JOIN 用到的过滤列建索引；联合索引按「等值条件列在前，范围条件列在后」。',
         verify:
           '重新 EXPLAIN，type 应变成 `ref` / `range` / `eq_ref`（不再是 ALL），' +
@@ -272,8 +272,10 @@ function scoreDiagnosis(diagnostics: Diagnostic[]): {
   }
 
   let summary: string
-  if (critical > 0) {
+  if (critical > 0 && warning > 0) {
     summary = `发现 ${critical} 个严重问题、${warning} 个警告，建议优先处理严重项。`
+  } else if (critical > 0) {
+    summary = `发现 ${critical} 个严重问题，建议优先处理。`
   } else if (warning > 0) {
     summary = `没有严重问题，但有 ${warning} 处可以优化。`
   } else if (diagnostics.length > 0) {
@@ -284,5 +286,11 @@ function scoreDiagnosis(diagnostics: Diagnostic[]): {
 
   return { score, rating, ratingLabel, summary }
 }
+
+/**
+ * 分数的扣分规则说明（用于界面上的 hover 提示）。
+ * 与上面 scoreDiagnosis 的逻辑一致，改一处必须改另一处（测试会盯）。
+ */
+export const SCORE_RULES = '每条严重问题 −30 分，每条警告 −10 分，每条提示 −2 分；最低 0 分。'
 
 

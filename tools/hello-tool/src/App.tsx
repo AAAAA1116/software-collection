@@ -47,7 +47,6 @@ export function App() {
       title="Hello Tool"
       subtitle="Stage 0 用来验证流水线的空壳：真域名、真 CI、真 /health。"
       slug="hello-tool"
-      sourceUrl="https://github.com/TODO/software_collection/tree/main/tools/hello-tool"
     >
       <div className="sc-stack">
         <div>

@@ -28,6 +28,8 @@ export interface PlanNode {
   /** 展示用标签：表名，或「排序 (ORDER BY)」这类操作名 */
   label: string
   tableName?: string
+  /** 表格格式的 select_type（SIMPLE / PRIMARY / DEPENDENT SUBQUERY / SUBQUERY / UNION ...） */
+  selectType?: string
   accessType?: AccessType
   possibleKeys: string[]
   key: string | null

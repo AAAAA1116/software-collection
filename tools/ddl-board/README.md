@@ -7,7 +7,6 @@
 - **线上（主入口，HTTPS）**：https://software-collection.pages.dev/tools/ddl-board/
 - **线上（自建服务器）**：http://180.76.227.104/tools/ddl-board/
 - **门户入口**：https://software-collection.pages.dev/
-- 源码：https://github.com/TODO/software_collection/tree/main/tools/ddl-board
 
 ## 痛点
 

@@ -209,7 +209,6 @@ export function App() {
       title="DDL 汇总台"
       subtitle="把散在微信群、教务系统、学习通的截止时间收进一个视图，按紧急度排。"
       slug="ddl-board"
-      sourceUrl="https://github.com/TODO/software_collection/tree/main/tools/ddl-board"
     >
       <div className="sc-stack" style={{ gap: 'var(--sc-space-5)' }}>
         {/* ---------- 警告条 ---------- */}

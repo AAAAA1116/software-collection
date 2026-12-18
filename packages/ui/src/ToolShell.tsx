@@ -58,9 +58,14 @@ export function ToolShell({
             >
               ←
             </a>
-            <strong className="sc-truncate" style={{ fontSize: 'var(--sc-text-base)' }}>
+            {/* 工具标题用 <h1>：之前是 <strong>，整页没有一级标题，
+                对无障碍/SEO 是扣分项（用户反馈）*/}
+            <h1
+              className="sc-truncate"
+              style={{ fontSize: 'var(--sc-text-base)', margin: 0, fontWeight: 650 }}
+            >
               {title}
-            </strong>
+            </h1>
             {slug && (
               <span className="sc-badge sc-badge-neutral sc-mono sc-truncate">
                 {slug}

@@ -37,6 +37,38 @@ export function parseExplain(raw: string): ParseResult {
     return { ok: false, error: '输入太长了（超过 20 万字符）', hint: '只贴 EXPLAIN 的输出即可' }
   }
 
+  // PostgreSQL 计划：专门提示，别笼统说"没识别出表格"
+  // 典型特征：Seq Scan / Index Scan / Bitmap Heap Scan / cost=... rows=... width=...
+  if (
+    /\b(Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan|Bitmap Index Scan|Hash Join|Merge Join|Nested Loop)\b/i.test(
+      text,
+    ) &&
+    /\bcost=\d/.test(text)
+  ) {
+    return {
+      ok: false,
+      error: '看起来是 PostgreSQL 的执行计划（Seq Scan / cost=...）',
+      hint:
+        '本工具目前只支持 MySQL / MariaDB 的 EXPLAIN（FORMAT=JSON 或传统表格）。' +
+        'PostgreSQL 的计划格式不同，暂未支持。',
+    }
+  }
+
+  // 带 SQL 前缀的 JSON（Workbench / Navicat 复制常见）：
+  // 例如 "EXPLAIN FORMAT=JSON SELECT ...;\n{ ... }"
+  // 策略：如果文本里有 {，就从第一个 { 开始截到最后一个 }（含）再试 JSON。
+  const firstBrace = text.indexOf('{')
+  if (firstBrace > 0 && !text.startsWith('{')) {
+    const lastBrace = text.lastIndexOf('}')
+    if (lastBrace > firstBrace) {
+      const candidate = text.slice(firstBrace, lastBrace + 1)
+      const parsed = parseJsonExplain(candidate, true)
+      if (parsed.ok) return parsed
+      // 截取后仍失败 → 返回 JSON 错误（比"没识别出表格"更准确）
+      return parsed
+    }
+  }
+
   // 看起来像 JSON
   if (text.startsWith('{') || text.startsWith('[')) {
     return parseJsonExplain(text)
@@ -71,17 +103,18 @@ interface JsonTable {
   [k: string]: unknown
 }
 
-function parseJsonExplain(text: string): ParseResult {
+function parseJsonExplain(text: string, strippedPrefix = false): ParseResult {
   let doc: unknown
   try {
     doc = JSON.parse(text)
   } catch (err) {
-    // 常见：用户贴了 psql 风格或带前后杂字
     const first = (err as Error).message
     return {
       ok: false,
       error: `JSON 解析失败：${first}`,
-      hint: '确认贴的是 `EXPLAIN FORMAT=JSON ...` 的完整输出（从 { 到 }），不要带 SQL 语句本身',
+      hint: strippedPrefix
+        ? '已尝试剥掉 SQL 前缀再解析，但 JSON 本身仍不完整（检查括号是否成对、是否漏了结尾）'
+        : '确认贴的是 `EXPLAIN FORMAT=JSON ...` 的完整输出（从 { 到 }），不要带 SQL 语句本身',
     }
   }
 
@@ -427,7 +460,12 @@ function parseTableExplain(text: string): ParseResult {
 
   const meta: ExplainMeta = { format: 'table', warnings, selectId: Number(rows[0]!.id) || 1 }
 
-  // 如果有多行（多个表），放到一个 nested loop 里
+  // 构建计划。表格格式里 select_type 决定「这是主查询还是子查询」：
+  //   SIMPLE / PRIMARY                → 主查询的表，多表 = 嵌套循环 JOIN
+  //   DEPENDENT SUBQUERY / SUBQUERY / UNION / DERIVED / MATERIALIZED …
+  //                                   → 子查询节点，不要混进 JOIN
+  // 踩过的坑：最初把所有行都塞进一个「嵌套循环 JOIN」，结果
+  // `PRIMARY` + `DEPENDENT SUBQUERY` 两行被画成 JOIN —— 语义完全错了。
   const tableNodes: PlanNode[] = rows.map((row) => {
     const extraRaw = row.extra ?? ''
     const extra: string[] = extraRaw
@@ -440,11 +478,13 @@ function parseTableExplain(text: string): ParseResult {
       .filter((s) => s && s !== 'NULL')
     const key = row.key && row.key !== 'NULL' ? row.key : null
     const rowsNum = Number(row.rows)
+    const selectType = (row.select_type ?? '').trim().toUpperCase()
 
     return makeNode({
       kind: 'table',
       label: row.table || '(结果)',
       tableName: row.table && row.table !== 'NULL' ? row.table : undefined,
+      selectType: selectType || undefined,
       accessType: row.type || undefined,
       possibleKeys,
       key,
@@ -459,10 +499,14 @@ function parseTableExplain(text: string): ParseResult {
     })
   })
 
-  if (tableNodes.length === 1) {
-    queryNode.children.push(tableNodes[0]!)
-  } else {
-    // 多表：按出现顺序放进嵌套循环
+  const isSubqueryType = (st?: string) => Boolean(st && /SUBQUERY|UNION|DERIVED|MATERIALIZED/i.test(st))
+
+  const mainTables = tableNodes.filter((t) => !isSubqueryType(t.selectType))
+  const subTables = tableNodes.filter((t) => isSubqueryType(t.selectType))
+
+  if (mainTables.length === 1) {
+    queryNode.children.push(mainTables[0]!)
+  } else if (mainTables.length > 1) {
     const loopNode = makeNode({
       kind: 'operation',
       label: '嵌套循环 JOIN',
@@ -470,8 +514,29 @@ function parseTableExplain(text: string): ParseResult {
       extra: [],
       children: [],
     })
-    loopNode.children.push(...tableNodes)
+    loopNode.children.push(...mainTables)
     queryNode.children.push(loopNode)
+  }
+
+  // 子查询：按 (select_id, select_type) 分组挂成「子查询」节点
+  const subGroups = new Map<string, { selectType: string; tables: PlanNode[] }>()
+  for (const t of subTables) {
+    const id = t.selectType ?? ''
+    const key = id
+    const g = subGroups.get(key) ?? { selectType: id, tables: [] }
+    g.tables.push(t)
+    subGroups.set(key, g)
+  }
+  for (const [key, g] of subGroups) {
+    const subNode = makeNode({
+      kind: 'operation',
+      label: `子查询（${key}）`,
+      selectType: g.selectType,
+      rows: 0,
+      extra: [],
+      children: g.tables,
+    })
+    queryNode.children.push(subNode)
   }
 
   return { ok: true, plan: queryNode, meta }
@@ -503,6 +568,7 @@ function makeNode(partial: Partial<PlanNode> & { kind: PlanNode['kind']; label: 
     kind: partial.kind,
     label: partial.label,
     tableName: partial.tableName,
+    selectType: partial.selectType,
     accessType: partial.accessType,
     possibleKeys: partial.possibleKeys ?? [],
     key: partial.key ?? null,

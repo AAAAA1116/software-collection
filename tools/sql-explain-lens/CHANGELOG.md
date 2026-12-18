@@ -2,6 +2,56 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.1.1] - 2026-12-18
+
+**深度测试反馈修复**（约 10 个用例，由外部深测 + DOM 检查发现）。
+
+### Fixed（P0）
+
+- **诊断文案里的 markdown 全部按字面显示**：反引号代码和 `**粗体**` 没被渲染
+  → 新增 `inline-tokens.ts`（纯逻辑）+ `inline.tsx`（React 渲染），
+  不引 markdown 库、不拼 HTML 字符串（无注入面）。DOM 里 `<code>` 从 0 个变成 17 个。
+- **「点击可看详情」是空头承诺**：计划树节点原本不能点 → 现在可点击，
+  点中后高亮对应诊断卡并滚动过去（`aria-pressed` 同步，键盘 Enter/Space 可用）。
+- **源码链接是死链**：`github.com/TODO/...` → 仓库尚未公开，
+  统一移除占位链接（所有工具 + 模板），等仓库开源后再填。
+  「没有源码按钮」好过「点开 404」。
+
+### Fixed（P1）
+
+- **子查询被画成「嵌套循环 JOIN」**：表格格式 `PRIMARY` + `DEPENDENT SUBQUERY`
+  两行被塞进同一个 JOIN 节点 → 新增 `selectType` 字段，按 `select_type` 分组：
+  主查询表进 JOIN，`SUBQUERY / DEPENDENT SUBQUERY / UNION / DERIVED` 挂「子查询」节点。
+- **选示例不自动分析**：现在选完直接出结果（少点一次）。
+- **带 SQL 前缀的 JSON 解析失败**：`EXPLAIN FORMAT=JSON SELECT ...;` 后贴 JSON
+  → 自动截取第一个 `{` 到最后一个 `}` 再解析（Workbench/Navicat 常见）。
+- **PostgreSQL 计划没有专门提示**：检测到 `Seq Scan` / `cost=` 时明确说
+  「看起来是 PostgreSQL，目前只支持 MySQL/MariaDB」。
+- **「发现 1 个严重问题、0 个警告」**：0 条时不写「0 个警告」。
+
+### Added（P2 / 产品层）
+
+- **复制报告**：一键把「分数 + 问题 + 改法」复制成 Markdown。
+- **改前 vs 改后对比**：`history.ts` + localStorage 存最近 5 次；
+  再贴一次 EXPLAIN 会显示「分数 +40、已消失的问题：全表扫描」。
+- **最近记录**：刷新不清空（localStorage，只存摘要不存完整 EXPLAIN）。
+- **分数说明**：健康分旁显示计分规则（严重 −30 / 警告 −10 / 提示 −2），悬停可看。
+- **内容去重**：「全表扫描」的「怎么改」在已有候选索引时改为引用
+  「有候选索引但优化器没用」那张卡，不重复讲一遍。
+
+### Changed
+
+- 副标题改为「粘贴 MySQL 的 EXPLAIN 输出，讲清楚它走没走索引、慢在哪一步。」
+  （原来写「粘贴 SQL 和执行计划」但界面只有 EXPLAIN 输入框）。
+- 页面标题改用 `<h1>`（`ToolShell`）——之前整页没有一级标题。
+- 表格示例旁加说明：表格没有 possible_keys，所以分数比 JSON 示例略高，正常。
+
+### Technical
+
+- 单测 27 → **53**（新增 `ui.test.ts`：markdown tokenize、历史、对比）
+- 端到端 20 → **35 项**
+- 把 `tokenizeInline` 拆到 `inline-tokens.ts`（Node 不能直接 import `.tsx`）
+
 ## [0.1.0] - 2026-12-18
 
 首个可用版本，已上线。**旗舰项目**。
@@ -35,7 +85,7 @@
 
 - `filesort` 只在操作节点检查 → 表格格式输入的 `Using filesort` 在 table 节点 Extra 里被漏报
 - `ROWS_WARN` 定义未使用 → 任意全表扫描都报 critical（会教人过度优化），
-  改为三级分档，小表明确提示"别过度优化"
+  改为三级分档，小表明确提示「别过度优化」
 - ESM 下相对 import 必须带 `.ts` 扩展名
 - 测试数据 rows=1000 与 critical 阈值不匹配 → 把数据改真实（20 万），而不是放松阈值
 

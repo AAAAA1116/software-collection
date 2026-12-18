@@ -9,6 +9,7 @@ import {
   type Snapshot,
 } from './core'
 import { RULES, COLLECT_COMMANDS } from './rules'
+import { renderInline } from './inline'
 
 /* ============================================================
    环境体检
@@ -38,7 +39,6 @@ export function App() {
       title="环境体检"
       subtitle="贴上报错，告诉你为什么错、怎么修、怎么确认修好了；顺带生成重装系统时的环境复现脚本。"
       slug="env-doctor"
-      sourceUrl="https://github.com/TODO/software_collection/tree/main/tools/env-doctor"
     >
       <div className="sc-stack" style={{ gap: 'var(--sc-space-5)' }}>
         {/* 标签页 */}
@@ -256,7 +256,7 @@ Error: listen EADDRINUSE: address already in use :::5173
                 为什么错
               </h4>
               <p style={{ fontSize: 'var(--sc-text-sm)', color: 'var(--sc-ink-600)', marginTop: 4, lineHeight: 1.7 }}>
-                {m.rule.cause}
+                {renderInline(m.rule.cause)}
               </p>
 
               {/* 修复 */}
@@ -274,7 +274,7 @@ Error: listen EADDRINUSE: address already in use :::5173
               >
                 {m.rule.fixes.map((f, idx) => (
                   <li key={idx} style={{ whiteSpace: 'pre-wrap' }}>
-                    {f}
+                    {renderInline(f)}
                   </li>
                 ))}
               </ul>
@@ -285,20 +285,19 @@ Error: listen EADDRINUSE: address already in use :::5173
                   <h4 style={{ fontSize: 'var(--sc-text-sm)', marginTop: 'var(--sc-space-4)', color: 'var(--sc-ink-700)' }}>
                     怎么确认修好了
                   </h4>
-                  <pre
+                  <p
                     style={{
                       margin: '6px 0 0',
                       padding: 'var(--sc-space-3)',
                       background: 'var(--sc-ink-100)',
                       borderRadius: 'var(--sc-radius-sm)',
-                      fontSize: 'var(--sc-text-xs)',
-                      fontFamily: 'var(--sc-font-mono)',
-                      whiteSpace: 'pre-wrap',
-                      overflowX: 'auto',
+                      fontSize: 'var(--sc-text-sm)',
+                      color: 'var(--sc-ink-600)',
+                      lineHeight: 1.7,
                     }}
                   >
-                    {m.rule.verify}
-                  </pre>
+                    {renderInline(m.rule.verify)}
+                  </p>
                 </>
               )}
 
@@ -312,7 +311,7 @@ Error: listen EADDRINUSE: address already in use :::5173
                     paddingLeft: 'var(--sc-space-3)',
                   }}
                 >
-                  判断依据：{m.rule.note}
+                  判断依据：{renderInline(m.rule.note)}
                 </p>
               )}
 
@@ -725,7 +724,7 @@ function RulesPanel() {
             <div style={{ marginTop: 'var(--sc-space-3)' }}>
               <p style={{ fontSize: 'var(--sc-text-sm)', color: 'var(--sc-ink-600)', lineHeight: 1.7 }}>
                 <strong style={{ color: 'var(--sc-ink-800)' }}>根因：</strong>
-                {r.cause}
+                {renderInline(r.cause)}
               </p>
 
               <ul
@@ -739,7 +738,7 @@ function RulesPanel() {
               >
                 {r.fixes.map((f, i) => (
                   <li key={i} style={{ whiteSpace: 'pre-wrap' }}>
-                    {f}
+                    {renderInline(f)}
                   </li>
                 ))}
               </ul>
@@ -747,7 +746,7 @@ function RulesPanel() {
               {r.verify && (
                 <p className="sc-muted" style={{ fontSize: 'var(--sc-text-xs)', marginTop: 'var(--sc-space-2)' }}>
                   <strong>验证：</strong>
-                  {r.verify}
+                  {renderInline(r.verify)}
                 </p>
               )}
             </div>

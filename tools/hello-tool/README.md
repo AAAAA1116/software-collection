@@ -5,7 +5,6 @@
 ## 在线地址
 
 - 线上：https://example.com/tools/hello-tool/（**占位，第一次真部署后替换成你的域名**）
-- 源码：https://github.com/TODO/software_collection/tree/main/tools/hello-tool
 
 > 这个工具没有真实业务价值，它的价值是**证明整条链路是通的**：
 > monorepo 构建 → 静态产物 → Docker → Nginx → 公网 200 → `/health` 返回 ok。

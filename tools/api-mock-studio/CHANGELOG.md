@@ -2,6 +2,79 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.2.0] - 2026-12-18
+
+第二轮：真实体验反馈后的 P0/P1/P2 加固。
+
+### Security（P0）
+
+- **按浏览器 owner 隔离数据**：localStorage 生成随机 owner key，请求头 `X-Mock-Owner`；
+  路由、日志、编辑/删除全部按 owner 过滤；`owner` token 不作为响应或日志值返回
+- **配额**：单 owner 默认 200 条、全局 1000 条（`MAX_ROUTES_PER_OWNER` / `MAX_ROUTES_GLOBAL` 可调），超限 429
+- **无凭证访问被拒绝**：管理接口无 / 非法 owner → 401；匿名 404 不再回显全量路由表
+- **404 hint 收敛**：只列调用者自己的路由，最多 5 条、限制总长度
+- **日志脱敏**：记录请求头键名，不记录值；请求体截断 500 字符
+- **CORS**：所有 mock 响应（含 404/405/4xx 错误）统一 `Access-Control-Allow-Origin: *`；
+  支持自定义头回显、`Access-Control-Expose-Headers`
+
+### Added
+
+- **CORS 预检**：`OPTIONS /mock/*` 直接 204，带 `Access-Control-Allow-Methods` / `Allow-Headers`；不参与路由匹配、不记日志
+- **405 Method Not Allowed**：路径命中但方法不命中时返回 405，`Allow` 同时放响应头和 JSON
+- **PUT 路由编辑**：`PUT /api/routes/:id`；未传 headers 时保留原 headers；前端列表增加「编辑」回填
+- **模板增强**：`{{name|默认值}}`、`{{now}}`、`{{uuid}}`；路径参数优先于内置变量；不 eval 的边界不变
+- **日志字段**：`query`、`contentType`、`headerKeys`、`requestBody`、`requestBodyTruncated`、`durationMs`、`reason`
+- **日志体验**：点行展开详情；「只看未命中」筛选；每页 20 条分页；每页轮询改增量（`sinceSeq` + epoch / `revision`）
+- **试调参数输入**：路径参数不再写死 123，可为每个 `:param` 填值；空值回退 123
+- **复制调用代码**：每条路由「复制 curl」；展开 fetch / axios 片段也可复制
+- **导入 / 导出 JSON**：带 `version` 的导出文件；导入支持 `{routes}` 或裸数组，逐条创建并汇总失败原因
+- **删除二次确认**：第一次点击只变「确认删除」，可取消
+- **静态镜像精简**：pages.dev 分支只渲染引导条，不渲染表单/错例，也不发管理 API 请求
+- **前端工具单测**：新增 `src/ui-utils.ts` 与 16 个测试
+
+### Changed
+
+- 前端 mock 地址改为 `location.origin + BASE + "/mock"` 动态拼接，不再写死 IP；复制/试调回显同步
+- 页面明确提示「完整版仅 HTTP，HTTPS 页面请用 curl」；镜像页同样提示
+- 完整版跳转地址支持 `VITE_FULL_VERSION_URL` 注入（唯一配置点）
+- 错误处理器统一：非法 JSON → 「请求体不是合法 JSON」；过大/媒体类型等 4xx 也映射为中文
+- 路由响应增加 `revision`，支持 `?revision=` 条件拉取
+- 日志上限从 200 条提升到 1000 条（`MAX_LOG_ENTRIES`），前端保留最近 500 条
+- 更新 nginx 反代脚本：保留子路径，同时加根 `/mock/` 兼容别名
+- 版本 0.1.0 → 0.2.0；`/health` 默认 version 同步
+
+### Fixed
+
+- 页面展示 `/mock/...` 但 nginx 只反代 `/tools/api-mock-studio/mock/`，导致展示地址 404
+- method 白名单只在前端下拉框、API 直连可创建 `FOO` 死路由
+- 缺少 CORS 导致跨源前端请求（localhost:5173 / pages.dev）被浏览器拦截
+- 方法不匹配误报 404，无法区分「路径不存在」与「方法不对」
+- 日志字段过少、无法判断请求是否带 query / body / 自定义头 / 实际耗时
+- 试调路径参数写死 123，无法验证不同参数值
+- 删除路由无二次确认
+- 页面多处硬编码 IP / 示例地址（现在只有镜像页的完整版配置回退保留一处）
+- **空 JSON 体导致前端删路由 / 清空日志 400**：`requestJson` 对没有 body 的 DELETE 也强制带
+  `Content-Type: application/json`，Fastify 按空 JSON 体拒绝；现在只有真的有 body 才带 Content-Type。
+  这个 bug 是线上浏览器验收时才发现的：本地 e2e 只测了「取消删除」，没点过真正的删除
+
+### Technical
+
+- 后端单测 23 → 39；前端纯逻辑单测 16；e2e 22 → 107（真实 HTTP + Playwright UI + pages.dev 镜像分支）
+- 后端仍无新增运行时依赖；内存上限 256MB 不变
+- 前端产物 251KB / gzip 78KB（限制 ≤ 300KB）
+
+### Known Limitations
+
+- **仍无账号/团队共享**：owner key 是浏览器 bearer 凭证，不是登录；清 localStorage / 换浏览器会失去管理权限；
+  需要团队共享时需再加 admin token 或账号体系，本轮按 P0 建议选择 owner 隔离
+- **配额不是速率限制**：换 owner key 可以绕过单 owner 配额，全局 1000 条是兜底；没有加 `limit_req` / 自动清道夫
+- **仍只有 HTTP**：没有域名/证书，443 未启用；HTTPS 页面无法直接 fetch，页面已明确提示用 curl。
+  启用 HTTPS 需要域名 + Let's Encrypt，属于外部依赖
+- 日志在内存，重启清空；数据文件仍是 JSON，不适合高并发写
+- 导入是逐条创建，不做事务回滚 / OpenAPI 解析
+- 不做 GraphQL / WebSocket mock
+- 路径参数只支持 `:name`，不支持正则路由
+
 ## [0.1.0] - 2026-12-18
 
 首个可用版本，已上线。**第一个带后端的工具**。

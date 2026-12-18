@@ -8,7 +8,19 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { matchPath, interpolate, sanitizeHeaders, findRoute } from './lib.js'
+import {
+  allowedMethodsForPath,
+  buildRouteHint,
+  findRoute,
+  headerKeys,
+  interpolate,
+  isAllowedMethod,
+  isValidOwnerKey,
+  matchPath,
+  normalizeMethod,
+  sanitizeHeaders,
+  truncateText,
+} from './lib.js'
 
 describe('路径匹配', () => {
   test('精确匹配', () => {
@@ -137,5 +149,120 @@ describe('路由查找（精确优先于参数）', () => {
 
   test('无匹配返回 null', () => {
     assert.equal(findRoute(routes, 'GET', '/nope'), null)
+  })
+})
+
+describe('方法校验与 405 支持', () => {
+  test('小写方法归一化为大写', () => {
+    assert.equal(normalizeMethod(' post '), 'POST')
+  })
+
+  test('只允许 5 个方法（FOO 不再穿过白名单）', () => {
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+      assert.equal(isAllowedMethod(method), true, method)
+    }
+    for (const method of ['FOO', 'HEAD', 'OPTIONS', '', 'get']) {
+      assert.equal(isAllowedMethod(method), false, method)
+    }
+  })
+
+  test('路径命中但方法不命中时列出允许的方法', () => {
+    const routes = [
+      { id: '1', method: 'GET', path: '/users/:id' },
+      { id: '2', method: 'POST', path: '/users/me' },
+      { id: '3', method: 'DELETE', path: '/orders' },
+    ]
+    assert.deepEqual(allowedMethodsForPath(routes, '/users/42'), ['GET'])
+    assert.deepEqual(allowedMethodsForPath(routes, '/users/me'), ['GET', 'POST'])
+    assert.deepEqual(allowedMethodsForPath(routes, '/nope'), [])
+  })
+})
+
+describe('owner key 校验', () => {
+  test('接受浏览器生成的 UUID / 32 位 hex', () => {
+    assert.equal(isValidOwnerKey('550e8400-e29b-41d4-a716-446655440000'), true)
+    assert.equal(isValidOwnerKey('0123456789abcdef0123456789abcdef'), true)
+  })
+
+  test('拒绝过短、空、带空格或特殊字符的 key', () => {
+    for (const key of ['', 'short', '123456789012345', 'owner key 123456', 'owner.1234567890', 'x'.repeat(129)]) {
+      assert.equal(isValidOwnerKey(key), false, key)
+    }
+  })
+})
+
+describe('模板增强', () => {
+  test('支持默认值 {{name|fallback}}', () => {
+    assert.equal(interpolate('{{name|匿名}}', {}), '匿名')
+    assert.equal(interpolate('{{name|匿名}}', { name: 'Alice' }), 'Alice')
+    assert.equal(interpolate('{{name|}}', {}), '')
+  })
+
+  test('{{now}} / {{uuid}} 支持注入，且一次调用内取值一致', () => {
+    const options = { now: '2026-12-18T00:00:00.000Z', uuid: 'fixed-uuid' }
+    assert.deepEqual(
+      interpolate({ at: '{{now}}', copy: '{{now}}', id: '{{uuid}}' }, {}, options),
+      { at: options.now, copy: options.now, id: 'fixed-uuid' },
+    )
+  })
+
+  test('没有默认值的未知变量仍原样保留', () => {
+    assert.equal(interpolate('{{missing}}', {}), '{{missing}}')
+    assert.equal(interpolate('{{missing|默认}}/{{alsoMissing}}', {}), '默认/{{alsoMissing}}')
+  })
+
+  test('路径参数优先于内置变量', () => {
+    assert.equal(interpolate('{{now}}', { now: 'param-wins' }, { now: 'builtin' }), 'param-wins')
+  })
+})
+
+describe('路径参数安全', () => {
+  test('参数名是 __proto__ 时不会污染原型', () => {
+    const params = matchPath('/x/:__proto__', '/x/polluted')
+    assert.equal(params.__proto__, 'polluted')
+    assert.equal(Object.prototype.polluted, undefined)
+    assert.deepEqual(Object.keys(params), ['__proto__'])
+  })
+
+  test('非法百分号编码当作不匹配，而不是抛异常', () => {
+    assert.equal(matchPath('/x/:id', '/x/%E0%A4%A'), null)
+  })
+})
+
+describe('日志辅助', () => {
+  test('只留下请求头键名，不留下值', () => {
+    assert.deepEqual(headerKeys({ Authorization: 'Bearer secret', 'X-Trace': 'abc' }), [
+      'Authorization',
+      'X-Trace',
+    ])
+  })
+
+  test('超长文本被截断并标记', () => {
+    assert.deepEqual(truncateText('abcdef', 3), { text: 'abc', truncated: true })
+    assert.deepEqual(truncateText('abc', 3), { text: 'abc', truncated: false })
+  })
+})
+
+describe('404 提示限流', () => {
+  const makeRoutes = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      method: 'GET',
+      path: `/route-${i}-${'x'.repeat(20)}`,
+    }))
+
+  test('最多列 5 条并说明总条数', () => {
+    const hint = buildRouteHint(makeRoutes(9))
+    assert.ok(hint.startsWith('可用路由：'))
+    assert.ok(hint.includes('共 9 条'))
+    assert.ok(!hint.includes('route-6'))
+  })
+
+  test('总长度受限，不拼接全量路由表', () => {
+    const hint = buildRouteHint(makeRoutes(200))
+    assert.ok(hint.length <= 284, `实际 ${hint.length}`)
+  })
+
+  test('没有自己的路由时不返回 hint', () => {
+    assert.equal(buildRouteHint([]), null)
   })
 })

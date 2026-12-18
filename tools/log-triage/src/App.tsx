@@ -85,7 +85,6 @@ export function App() {
       title="日志分拣"
       subtitle="贴进几万行服务器日志，自动聚类错误、找出重复最多的模式、定位第一次出现的时间点。"
       slug="log-triage"
-      sourceUrl="https://github.com/TODO/software_collection/tree/main/tools/log-triage"
     >
       <div className="sc-stack" style={{ gap: 'var(--sc-space-5)' }}>
         {/* ---------- 输入 ---------- */}

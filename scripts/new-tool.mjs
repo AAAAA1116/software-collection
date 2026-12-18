@@ -226,7 +226,6 @@ export function App() {
       title="${displayName}"
       subtitle="${summary}"
       slug="${slug}"
-      sourceUrl="https://github.com/TODO/software_collection/tree/main/tools/${slug}"
     >
       <div className="sc-stack">
         <div>
@@ -344,7 +343,6 @@ files['README.md'] = `# ${displayName}
 
 <!-- 上线后填这里，没填就不算交付完成 -->
 - 线上：TODO
-- 源码：https://github.com/TODO/software_collection/tree/main/tools/${slug}
 
 ## 痛点
 
@@ -546,7 +544,7 @@ if (!manifest.tools.some((t) => t.slug === slug)) {
     featured: false,
     flagship: false,
     url: '',
-    source: `https://github.com/TODO/software_collection/tree/main/tools/${slug}`,
+    source: '',
     pain: 'TODO: 一句话写清痛点',
     hours: 0,
     stack: withBackend ? ['Vite', 'React', 'Fastify'] : ['Vite', 'React'],

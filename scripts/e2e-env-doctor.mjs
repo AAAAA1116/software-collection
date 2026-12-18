@@ -113,6 +113,20 @@ try {
   const body5 = await page.locator('body').innerText()
   check('规则搜索生效', body5.includes('端口被占用'))
 
+  /* ---------- 5b. markdown 行内渲染（深测反馈连带发现） ---------- */
+  // 规则文案里有 **粗体** 和 `代码`，必须渲染而不是字面显示
+  await page.getByRole('button', { name: '报错诊断' }).click()
+  await page.waitForTimeout(300)
+  await page.locator('#err-input').fill('Error: database is locked\n  code: ERR_SQLITE_ERROR')
+  await page.getByRole('button', { name: '开始诊断' }).click()
+  await page.waitForTimeout(700)
+
+  const checkedBody = await page.locator('body').innerText()
+  check('markdown 的 `代码` 被渲染成 <code>', (await page.locator('code').count()) > 0)
+  check('没有字面 ** 残留', !checkedBody.includes('**'))
+  check('没有字面反引号残留', !checkedBody.includes('`'))
+  check('页面有 <h1> 一级标题', (await page.locator('h1').count()) >= 1)
+
   /* ---------- 6. 移动端 ---------- */
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)

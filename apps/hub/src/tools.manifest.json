@@ -22,7 +22,7 @@
       "featured": true,
       "flagship": false,
       "url": "/tools/ddl-board/",
-      "source": "https://github.com/TODO/software_collection/tree/main/tools/ddl-board",
+      "source": "",
       "pain": "十几门课的 ddl 散在微信群、教务系统、学习通，永远在赶最后一个才知道。",
       "hours": 2.5,
       "stack": [
@@ -43,7 +43,7 @@
       "featured": true,
       "flagship": false,
       "url": "/tools/env-doctor/",
-      "source": "https://github.com/TODO/software_collection/tree/main/tools/env-doctor",
+      "source": "",
       "pain": "换台机器/重装系统，环境怎么配的想不起来；报错了搜半天也不知道到底哪里错了。",
       "hours": 2.2,
       "stack": [
@@ -64,7 +64,7 @@
       "featured": true,
       "flagship": true,
       "url": "/tools/sql-explain-lens/",
-      "source": "https://github.com/TODO/software_collection/tree/main/tools/sql-explain-lens",
+      "source": "",
       "pain": "EXPLAIN 的输出是一坨表格，看不出问题出在哪个节点。",
       "hours": 2.5,
       "stack": [
@@ -87,7 +87,7 @@
       "featured": true,
       "flagship": false,
       "url": "/tools/log-triage/",
-      "source": "https://github.com/TODO/software_collection/tree/main/tools/log-triage",
+      "source": "",
       "pain": "服务器出事，几万行日志里捞错误像大海捞针。",
       "hours": 2.2,
       "stack": [
@@ -108,7 +108,7 @@
       "featured": true,
       "flagship": false,
       "url": "http://180.76.227.104/tools/api-mock-studio/",
-      "source": "https://github.com/TODO/software_collection/tree/main/tools/api-mock-studio",
+      "source": "",
       "pain": "前端等后端接口，自己 mock 一遍每次都要重搭。",
       "hours": 2.3,
       "stack": [
