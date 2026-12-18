@@ -80,6 +80,27 @@
       "flagshipReason": "技术含量 5 分，可深挖解析器边界、大 schema 性能、缓存策略"
     },
     {
+      "slug": "log-triage",
+      "name": "日志分拣",
+      "summary": "贴进几万行服务器日志，自动聚类错误、找出重复最多的模式、定位第一次出现的时间点。",
+      "status": "live",
+      "featured": true,
+      "flagship": false,
+      "url": "/tools/log-triage/",
+      "source": "https://github.com/TODO/software_collection/tree/main/tools/log-triage",
+      "pain": "服务器出事，几万行日志里捞错误像大海捞针。",
+      "hours": 2.2,
+      "stack": [
+        "Vite",
+        "React",
+        "归一化引擎"
+      ],
+      "tags": [
+        "运维",
+        "日志"
+      ]
+    },
+    {
       "slug": "hello-tool",
       "name": "Hello Tool",
       "summary": "Stage 0 用来验证流水线的空壳：真域名、真 CI、真 /health。",
