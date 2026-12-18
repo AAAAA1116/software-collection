@@ -101,6 +101,27 @@
       ]
     },
     {
+      "slug": "api-mock-studio",
+      "name": "API Mock 工作室",
+      "summary": "把接口约定变成可用的 mock 服务：写几个响应模板，立刻拿到可调用的地址——前端不用等后端。",
+      "status": "live",
+      "featured": true,
+      "flagship": false,
+      "url": "http://180.76.227.104/tools/api-mock-studio/",
+      "source": "https://github.com/TODO/software_collection/tree/main/tools/api-mock-studio",
+      "pain": "前端等后端接口，自己 mock 一遍每次都要重搭。",
+      "hours": 2.3,
+      "stack": [
+        "Vite",
+        "React",
+        "Fastify"
+      ],
+      "tags": [
+        "开发辅助",
+        "Mock"
+      ]
+    },
+    {
       "slug": "hello-tool",
       "name": "Hello Tool",
       "summary": "Stage 0 用来验证流水线的空壳：真域名、真 CI、真 /health。",

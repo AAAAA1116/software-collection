@@ -27,7 +27,9 @@
     "e2e:sql-lens": "node scripts/e2e-sql-lens.mjs",
     "test:log-triage": "node --test --experimental-strip-types tools/log-triage/src/core.test.ts",
     "e2e:log-triage": "node scripts/e2e-log-triage.mjs",
-    "test:all": "pnpm test:core && pnpm test:env-doctor && pnpm test:sql-lens && pnpm test:log-triage"
+    "test:api-mock": "node --test tools/api-mock-studio/server/lib.test.js",
+    "e2e:api-mock": "node scripts/e2e-api-mock.mjs",
+    "test:all": "pnpm test:core && pnpm test:env-doctor && pnpm test:sql-lens && pnpm test:log-triage && pnpm test:api-mock"
   },
   "devDependencies": {
     "playwright": "^1.66.0",

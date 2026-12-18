@@ -1,0 +1,22 @@
+[Unit]
+Description=api-mock-studio backend (software collection)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/software-collection/api-mock
+Environment=NODE_ENV=production
+Environment=PORT=8114
+Environment=DATA_DIR=/var/lib/api-mock-studio
+Environment=LOG_LEVEL=info
+ExecStart=/usr/local/bin/node --max-old-space-size=256 server/index.js
+Restart=always
+RestartSec=5
+# 内存上限：2G 机器上单个服务不超 256MB（和 docker-compose 的预算一致）
+MemoryMax=256M
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=sc-api-mock
+
+[Install]
+WantedBy=multi-user.target
