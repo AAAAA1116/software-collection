@@ -106,13 +106,61 @@ export function allowedMethodsForPath(routes, urlPath) {
   ]
 }
 
-/** {{name}} / {{name|默认值}} / {{now}} / {{uuid}} 的匹配器 */
-const TEMPLATE_RE = /\{\{\s*([a-zA-Z0-9_]+)\s*(?:\|\s*([^{}]*?)\s*)?\}\}/g
+/** {{name}} / {{name|默认值}} / {{now}} / {{uuid}} 的匹配器；name 允许点号（{{user.name}}） */
+const TEMPLATE_RE = /\{\{\s*([a-zA-Z0-9_.]+)\s*(?:\|\s*([^{}]*?)\s*)?\}\}/g
 
-function interpolateString(value, params, context) {
+/** 这些键绝不能从请求里映射到模板上下文（原型链污染面） */
+const FORBIDDEN_CONTEXT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** 把对象按点号路径压平：{ user: { name: 'a' } } → { 'user.name': 'a' } */
+export function flattenContext(value, prefix = '', out = Object.create(null)) {
+  if (!value || typeof value !== 'object') return out
+  for (const [key, v] of Object.entries(value)) {
+    if (FORBIDDEN_CONTEXT_KEYS.has(key)) continue
+    const full = prefix ? `${prefix}.${key}` : key
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      flattenContext(v, full, out)
+    } else {
+      // 数组和标量都直接作为值；null 视作空串
+      out[full] = Array.isArray(v) ? v : v === null || v === undefined ? '' : v
+    }
+  }
+  return out
+}
+
+/** query 里的重复键取第一个值；其余是字符串 */
+function flattenQuery(query) {
+  const out = Object.create(null)
+  if (!query || typeof query !== 'object') return out
+  for (const [k, v] of Object.entries(query)) {
+    if (FORBIDDEN_CONTEXT_KEYS.has(k)) continue
+    out[k] = Array.isArray(v) ? v[0] ?? '' : v
+  }
+  return out
+}
+
+/**
+ * 构造模板上下文：路径参数 > query > body 里的字段（后者被前者覆盖）。
+ * 用 Object.create(null) —— 原型链上的键（toString 等）不会被 {{...}} 命中。
+ */
+export function buildTemplateContext({ params = {}, query = {}, body } = {}) {
+  const ctx = Object.create(null)
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    Object.assign(ctx, flattenContext(body))
+  }
+  Object.assign(ctx, flattenQuery(query))
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (FORBIDDEN_CONTEXT_KEYS.has(k)) continue
+    ctx[k] = v
+  }
+  return ctx
+}
+
+function interpolateString(value, context) {
   return value.replace(TEMPLATE_RE, (raw, name, fallback) => {
-    if (Object.prototype.hasOwnProperty.call(params, name)) {
-      return String(params[name])
+    if (Object.prototype.hasOwnProperty.call(context.values, name)) {
+      const v = context.values[name]
+      return Array.isArray(v) ? v.join(',') : String(v)
     }
     if (name === 'now') {
       context.now ??= new Date().toISOString()
@@ -123,32 +171,45 @@ function interpolateString(value, params, context) {
       return context.uuid
     }
     if (fallback !== undefined) return fallback
-    // 未定义且没有默认值：保持原样，不变成 undefined
-    return `{{${name}}}`
+    // 未定义且没有默认值：返回空串（不是原文）。
+    // 按工作单 M3：`{{missing}}` 应解析为 ""，而不是把模板原样漏进响应体。
+    return ''
   })
 }
 
-function interpolateValue(value, params, context) {
-  if (typeof value === 'string') return interpolateString(value, params, context)
-  if (Array.isArray(value)) return value.map((v) => interpolateValue(v, params, context))
+function interpolateValue(value, context) {
+  if (typeof value === 'string') return interpolateString(value, context)
+  if (Array.isArray(value)) return value.map((v) => interpolateValue(v, context))
   if (value && typeof value === 'object') {
     const out = {}
-    for (const [k, v] of Object.entries(value)) out[k] = interpolateValue(v, params, context)
+    for (const [k, v] of Object.entries(value)) out[k] = interpolateValue(v, context)
     return out
   }
   return value
 }
 
 /**
- * 把 {{name}} 替换成路径参数值；支持 {{name|默认值}}、{{now}}、{{uuid}}。
+ * 把 {{name}} 替换成上下文里的值；支持 {{name|默认值}}、{{now}}、{{uuid}}。
  * 只做字符串替换，不做表达式求值——安全边界。
  *
- * options.now / options.uuid 可注入，方便单测；不传时一次 interpolate
- * 调用内 ${now} 取值一致、${uuid} 取值一致。
+ * options 可传：
+ *   now / uuid            可注入，方便单测
+ *   query                 请求 query 对象（如 { q: 'hello' }）
+ *   body                  已解析的 JSON 请求体（会压平为点号路径）
+ * 优先级：路径参数 params > query > body。
+ *
+ * 未定义且没有默认值的 {{x}} → 空串（见 M3）。
  */
 export function interpolate(value, params = {}, options = {}) {
-  const context = { now: options.now, uuid: options.uuid }
-  return interpolateValue(value, params, context)
+  const values = Object.create(null)
+  if (options.body !== undefined) Object.assign(values, flattenContext(options.body))
+  if (options.query !== undefined) Object.assign(values, flattenQuery(options.query))
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (FORBIDDEN_CONTEXT_KEYS.has(k)) continue
+    values[k] = v
+  }
+  const context = { now: options.now, uuid: options.uuid, values }
+  return interpolateValue(value, context)
 }
 
 /** 过滤掉会导致响应拆分/安全问题的 header */

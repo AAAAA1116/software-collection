@@ -1,9 +1,10 @@
 import { useState, useMemo, useCallback, useRef } from 'react'
-import { ToolShell, toMessage } from '@sc/ui'
+import { ToolShell, toMessage, LiveStatus } from '@sc/ui'
 import {
   diagnose,
   parseSnapshot,
   buildSetupPlan,
+  buildProjectPlan,
   toMarkdown,
   type DiagnoseResult,
   type Snapshot,
@@ -94,6 +95,9 @@ function DiagnosePanel() {
   const [result, setResult] = useState<DiagnoseResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [showAll, setShowAll] = useState(false)
+  const [showSuppressed, setShowSuppressed] = useState(false)
+  /** X-1：屏幕阅读器播报用的摘要 */
+  const [announce, setAnnounce] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const handleDiagnose = useCallback(() => {
@@ -102,18 +106,28 @@ function DiagnosePanel() {
       if (!text) {
         setError('先把报错贴进来')
         setResult(null)
+        setAnnounce('请先粘贴报错内容')
         return
       }
       if (text.length > 50_000) {
         setError('太长了（超过 5 万字符），只贴最关键的几十行就够了')
         setResult(null)
+        setAnnounce('输入过长，请只粘贴最关键的几十行')
         return
       }
       setError(null)
-      setResult(diagnose(text))
+      const r = diagnose(text)
+      setResult(r)
+      // X-1：结果就绪时播报一句摘要
+      if (r.matches.length === 0) {
+        setAnnounce('诊断完成，没有匹配到已知规则')
+      } else {
+        setAnnounce(`诊断完成，命中 ${r.matches.length} 条规则，最高严重度 ${r.matches[0]!.rule.severity}`)
+      }
     } catch (err) {
       setError(toMessage(err))
       setResult(null)
+      setAnnounce('诊断失败：' + toMessage(err))
     }
   }, [input])
 
@@ -122,10 +136,12 @@ function DiagnosePanel() {
     try {
       await navigator.clipboard.writeText(toMarkdown(result))
       setError(null)
+      setAnnounce('报告已复制到剪贴板')
     } catch {
       setError('复制失败，请手动选择文本复制')
+      setAnnounce('复制失败，请手动选择文本复制')
     }
-  }, [result, input])
+  }, [result])
 
   const shown = useMemo(() => {
     if (!result) return []
@@ -134,6 +150,8 @@ function DiagnosePanel() {
 
   return (
     <div className="sc-stack" style={{ gap: 'var(--sc-space-5)' }}>
+      {/* X-1：屏幕阅读器播报（视觉上不可见） */}
+      <LiveStatus message={announce} />
       <div className="sc-card">
         <label className="sc-label" htmlFor="err-input">
           把报错原文贴进来
@@ -334,6 +352,51 @@ Error: listen EADDRINUSE: address already in use :::5173
               {showAll ? '收起' : `展开其余 ${result.matches.length - 3} 条`}
             </button>
           )}
+
+          {/* SUPERSEDE-1：被折叠的规则不再静默消失 */}
+          {(result.suppressed ?? []).length > 0 && (
+            <div className="sc-card" style={{ background: 'var(--sc-ink-100)' }}>
+              <div className="sc-row-between sc-wrap" style={{ gap: 'var(--sc-space-2)' }}>
+                <span style={{ fontSize: 'var(--sc-text-sm)' }}>
+                  另有{' '}
+                  <strong>{(result.suppressed ?? []).length}</strong> 条规则被更具体的规则折叠
+                  （点开可看）
+                </span>
+                <button
+                  type="button"
+                  className="sc-btn sc-btn-ghost sc-btn-sm"
+                  onClick={() => setShowSuppressed((v) => !v)}
+                >
+                  {showSuppressed ? '收起' : '展开'}
+                </button>
+              </div>
+              {showSuppressed && (
+                <div className="sc-stack" style={{ gap: 'var(--sc-space-2)', marginTop: 'var(--sc-space-3)' }}>
+                  {(result.suppressed ?? []).map((m) => (
+                    <div
+                      key={m.rule.id}
+                      style={{
+                        padding: 'var(--sc-space-2) var(--sc-space-3)',
+                        background: 'var(--sc-ink-50)',
+                        borderRadius: 'var(--sc-radius-sm)',
+                        fontSize: 'var(--sc-text-xs)',
+                        color: 'var(--sc-ink-500)',
+                      }}
+                    >
+                      <strong style={{ fontSize: 'var(--sc-text-sm)', color: 'var(--sc-ink-700)' }}>
+                        {m.rule.title}
+                      </strong>{' '}
+                      <span className="sc-mono">{m.rule.id}</span>
+                      <p className="sc-hint" style={{ marginTop: 2 }}>
+                        被 {(m.suppressedBy ?? []).map((x) => `「${x}」`).join('、')} 折叠 ——
+                        同一段报错里更具体的规则已给出结论，这条就不重复展开了。
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>
@@ -348,6 +411,8 @@ function SnapshotPanel() {
   const [input, setInput] = useState('')
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** SNAPSHOT-1：项目专属步骤的仓库地址（用户填了才展示那部分） */
+  const [repoUrl, setRepoUrl] = useState('')
 
   const handleParse = useCallback(() => {
     const text = input.trim()
@@ -361,6 +426,11 @@ function SnapshotPanel() {
   }, [input])
 
   const plan = useMemo(() => (snapshot ? buildSetupPlan(snapshot) : null), [snapshot])
+  /** 填了仓库地址才生成「项目专属」步骤（避免把本仓库流水线当通用复现） */
+  const projectPlan = useMemo(
+    () => (repoUrl.trim() ? buildProjectPlan(repoUrl) : null),
+    [repoUrl],
+  )
 
   const copyText = useCallback(
     async (text: string) => {
@@ -538,7 +608,9 @@ python=Python 3.12.1`}
                 </button>
               </div>
               <p className="sc-hint" style={{ marginBottom: 'var(--sc-space-3)' }}>
-                按顺序执行即可在新机器上跑起这个仓库。{!snapshot.fields.some((f) => f.key === 'node' && !f.missing) ? '（检测到你没有 Node，已包含安装步骤）' : ''}
+                按顺序执行即可在新机器上跑起你的项目。{!snapshot.fields.some((f) => f.key === 'node' && !f.missing) ? '（检测到你没有 Node，已包含安装步骤）' : ''}
+                <br />
+                这是「通用环境复现」——不含任何特定仓库的构建/部署命令。
               </p>
 
               <div className="sc-stack" style={{ gap: 'var(--sc-space-3)' }}>
@@ -583,6 +655,73 @@ python=Python 3.12.1`}
               >
                 {plan.checks.join('\n')}
               </pre>
+
+              {/* SNAPSHOT-1：项目专属流水线单独一段，需用户填仓库地址才出现 */}
+              <div style={{ marginTop: 'var(--sc-space-5)' }}>
+                <label className="sc-label" htmlFor="repo-url">
+                  想顺便生成「这个仓库的构建/部署步骤」？填仓库地址（可选）
+                </label>
+                <input
+                  id="repo-url"
+                  className="sc-input"
+                  value={repoUrl}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                  placeholder="https://github.com/you/your-repo"
+                />
+                {projectPlan && (
+                  <>
+                    <p className="sc-hint" style={{ marginTop: 4 }}>
+                      下面是**本仓库专属**的构建/部署流水线（只在填了仓库地址后出现，不作为通用复现）。
+                    </p>
+                    <div className="sc-stack" style={{ gap: 'var(--sc-space-3)', marginTop: 'var(--sc-space-2)' }}>
+                      {projectPlan.steps.map((step, i) => (
+                        <div key={i}>
+                          <p style={{ fontSize: 'var(--sc-text-sm)', fontWeight: 550, marginBottom: 4 }}>
+                            {step.title}
+                          </p>
+                          <pre
+                            style={{
+                              margin: 0,
+                              padding: 'var(--sc-space-3)',
+                              background: 'var(--sc-ink-50)',
+                              border: 'var(--sc-border)',
+                              borderRadius: 'var(--sc-radius-sm)',
+                              fontSize: 'var(--sc-text-xs)',
+                              fontFamily: 'var(--sc-font-mono)',
+                              whiteSpace: 'pre-wrap',
+                              overflowX: 'auto',
+                            }}
+                          >
+                            {step.commands.join('\n')}
+                          </pre>
+                        </div>
+                      ))}
+                    </div>
+                    <pre
+                      style={{
+                        margin: 'var(--sc-space-2) 0 0',
+                        padding: 'var(--sc-space-3)',
+                        background: 'var(--sc-ink-50)',
+                        border: 'var(--sc-border)',
+                        borderRadius: 'var(--sc-radius-sm)',
+                        fontSize: 'var(--sc-text-xs)',
+                        fontFamily: 'var(--sc-font-mono)',
+                        whiteSpace: 'pre-wrap',
+                      }}
+                    >
+                      {projectPlan.checks.join('\n')}
+                    </pre>
+                    <button
+                      type="button"
+                      className="sc-btn sc-btn-sm"
+                      style={{ marginTop: 'var(--sc-space-2)' }}
+                      onClick={() => copyText(planToText(projectPlan))}
+                    >
+                      复制项目专属步骤
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </>
@@ -650,12 +789,18 @@ function RulesPanel() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return RULES
+    // RULES-1：搜索范围必须覆盖「错误码」——搜 EADDRINUSE 要能命中。
+    // 错误码长在 patterns / fixes 里，之前只搜 title/id/cause/tags → 搜不到。
     return RULES.filter(
       (r) =>
         r.title.toLowerCase().includes(q) ||
         r.id.includes(q) ||
         r.cause.toLowerCase().includes(q) ||
-        r.tags.some((t) => t.toLowerCase().includes(q)),
+        r.tags.some((t) => t.toLowerCase().includes(q)) ||
+        r.patterns.some((p) => p.toLowerCase().includes(q)) ||
+        r.fixes.some((f) => f.toLowerCase().includes(q)) ||
+        (r.verify ?? '').toLowerCase().includes(q) ||
+        (r.note ?? '').toLowerCase().includes(q),
     )
   }, [query])
 

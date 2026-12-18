@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { LiveStatus } from '@sc/ui'
 import type { Manifest, Tool } from './types'
 import { MAX_FEATURED } from './types'
 import { ToolCard } from './ToolCard'
@@ -12,6 +13,8 @@ export function App() {
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [showLab, setShowLab] = useState(false)
+  /** X-1：屏幕阅读器播报（筛选结果变化时） */
+  const [announce, setAnnounce] = useState('')
 
   const { featured, lab, stats } = useMemo(() => {
     const all = data.tools.filter((t) => t.status !== 'archived')
@@ -60,8 +63,19 @@ export function App() {
     return list
   }, [featured, lab, filter, query, showLab])
 
+  // X-1：筛选/搜索后播报当前结果数（只报数量，不泄露输入原文）
+  useEffect(() => {
+    if (!query.trim() && filter === 'all' && !showLab) {
+      setAnnounce('')
+      return
+    }
+    setAnnounce(`当前显示 ${visible.length} 个工具`)
+  }, [visible.length, query, filter, showLab])
+
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      {/* X-1：屏幕阅读器播报（视觉上不可见） */}
+      <LiveStatus message={announce} />
       {/* ---------- Header ---------- */}
       <header
         style={{

@@ -103,7 +103,73 @@ try {
   // ---- 9. 控制台无报错 ----
   check('无 console 错误', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '))
 
-  // ---- 10. 移动端视口不错位 ----
+  // ============================================================
+  // 以下是【整站体检报告】P0 回归断言（DDL-1/2/3）
+  // ============================================================
+
+  // ---- 10. DDL-1 编辑 ----
+  const editBtns = page.getByRole('button', { name: /^编辑 / })
+  check('每张卡有编辑按钮', (await editBtns.count()) > 0, `count=${await editBtns.count()}`)
+  if ((await editBtns.count()) > 0) {
+    await editBtns.first().click()
+    await page.waitForTimeout(300)
+    const editInput = page.locator('input[id^="ddl-edit-"]')
+    check('点编辑出现编辑输入框', (await editInput.count()) > 0)
+    if ((await editInput.count()) > 0) {
+      await editInput.fill('测试课程 测试任务 2027年2月1号')
+      await page.getByRole('button', { name: '保存' }).click()
+      await page.waitForTimeout(400)
+      const afterEdit = await page.locator('body').innerText()
+      check('编辑保存后时间更新', afterEdit.includes('2027-02-01'))
+    }
+  }
+
+  // ---- 11. DDL-2 删除 → 回收站 → 恢复 ----
+  const delBtn = page.getByRole('button', { name: /^删除 / }).first()
+  if ((await delBtn.count()) > 0) {
+    await delBtn.click()
+    await page.waitForTimeout(400)
+    let b = await page.locator('body').innerText()
+    check('删除后出现撤销条', b.includes('已删除'))
+    check('删除后进入回收站', b.includes('回收站'))
+    const restoreBtn = page.getByRole('button', { name: '恢复' }).first()
+    if ((await restoreBtn.count()) > 0) {
+      await restoreBtn.click()
+      await page.waitForTimeout(400)
+      check('回收站恢复后条目回来', (await page.getByRole('button', { name: /^删除 / }).count()) > 0)
+    } else {
+      check('回收站有恢复按钮', false)
+    }
+  }
+
+  // ---- 12. DDL-2 导入（回灌） ----
+  const importToggle = page.getByRole('button', { name: '导入', exact: true })
+  check('有导入按钮', (await importToggle.count()) > 0)
+  if ((await importToggle.count()) > 0) {
+    await importToggle.click()
+    await page.waitForTimeout(300)
+    const importArea = page.locator('#ddl-import')
+    check('导入面板可展开', (await importArea.count()) > 0)
+    if ((await importArea.count()) > 0) {
+      await importArea.fill(
+        '课程,任务,截止时间,来源,重要度,状态\r\n导入课程,导入任务,2027-03-01 12:00,随手记,2,未完成',
+      )
+      await page.getByRole('button', { name: '导入', exact: true }).last().click()
+      await page.waitForTimeout(500)
+      const afterImport = await page.locator('body').innerText()
+      check('CSV 导入成功（回灌）', afterImport.includes('导入课程'))
+    }
+  }
+
+  // ---- 13. DDL-3 分组标签合理（今天 / 已过时刻 任一）----
+  const groupLabels = await page.locator('section h2').allInnerTexts()
+  const hasToday =
+    groupLabels.some((t) => t.includes('今天')) ||
+    groupLabels.some((t) => t.includes('3 天内')) ||
+    groupLabels.some((t) => t.includes('本周'))
+  check('有合理的时间分组', hasToday, `labels=${JSON.stringify(groupLabels)}`)
+
+  // ---- 14. 移动端视口不错位 ----
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)
   const bodyWidth = await page.evaluate(() => document.body.scrollWidth)

@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useRef } from 'react'
-import { ToolShell, toMessage } from '@sc/ui'
+import { ToolShell, toMessage, LiveStatus } from '@sc/ui'
 import { parseExplain, collectTables, walkPlan } from './parser'
 import { diagnose, SCORE_RULES } from './diagnose'
 import { renderInline } from './inline'
@@ -27,13 +27,13 @@ import {
    ============================================================ */
 
 /** 把诊断结果导出成 Markdown（复制报告用） */
-function diagnosisToMarkdown(input: string, diagnosis: Diagnosis, meta?: { format: string; queryCost?: number }): string {
+function diagnosisToMarkdown(input: string, diagnosis: Diagnosis, meta?: { format: string; queryCost?: number; analyzed?: boolean }): string {
   const lines: string[] = []
   lines.push('# EXPLAIN 诊断报告')
   lines.push('')
   lines.push(`- 健康分：${diagnosis.score}（${diagnosis.ratingLabel}）`)
   lines.push(`- 结论：${diagnosis.summary}`)
-  if (meta?.format) lines.push(`- 输入格式：${meta.format === 'json' ? 'FORMAT=JSON' : '表格'}`)
+  if (meta?.format) lines.push(`- 输入格式：${meta.format === 'json' ? 'FORMAT=JSON' : meta.format === 'tree' ? (meta.analyzed ? 'FORMAT=TREE + ANALYZE' : 'FORMAT=TREE') : '表格'}`)
   if (meta?.queryCost !== undefined) lines.push(`- query_cost：${meta.queryCost}`)
   lines.push('')
   lines.push('## 诊断')
@@ -80,6 +80,8 @@ export function App() {
   historyRef.current = history
   /** 用户从「最近记录」里手工指定过的对比基准 */
   const pinnedCompareRef = useRef<HistoryEntry | null>(null)
+  /** X-1：屏幕阅读器播报摘要 */
+  const [announce, setAnnounce] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const diagRefs = useRef(new Map<string, HTMLElement>())
 
@@ -90,6 +92,7 @@ export function App() {
         setError('先把 EXPLAIN 的输出贴进来')
         setResult(null)
         setDiagnosis(null)
+        setAnnounce('请先粘贴 EXPLAIN 的输出')
         return
       }
       setError(null)
@@ -100,6 +103,10 @@ export function App() {
       if (parsed.ok) {
         const next = diagnose(parsed.plan)
         setDiagnosis(next)
+        setAnnounce(
+          `分析完成：${parsed.meta.format === 'json' ? 'FORMAT=JSON' : parsed.meta.format === 'tree' ? '树格式' : '表格格式'}，` +
+            `评分 ${next.score}（${next.ratingLabel}），发现 ${next.diagnostics.length} 个问题`,
+        )
 
         // 记录到「最近记录」，并和上一条比一比（改前 vs 改后）
         const prev = historyRef.current
@@ -124,11 +131,13 @@ export function App() {
       } else {
         setDiagnosis(null)
         setCompareWith(null)
+        setAnnounce(`解析失败：${parsed.error}`)
       }
     } catch (err) {
       setError(toMessage(err))
       setResult(null)
       setDiagnosis(null)
+      setAnnounce('分析失败：' + toMessage(err))
     }
   }, [])
 
@@ -186,6 +195,8 @@ export function App() {
       slug="sql-explain-lens"
     >
       <div className="sc-stack" style={{ gap: 'var(--sc-space-5)' }}>
+        {/* X-1：屏幕阅读器播报（视觉上不可见） */}
+        <LiveStatus message={announce} />
         {/* ---------- 输入 ---------- */}
         <div className="sc-card">
           <label className="sc-label" htmlFor="plan-input">
@@ -416,6 +427,12 @@ function SampleButton({ onPick }: { onPick: (text: string) => void }) {
 |  1 | SIMPLE      | orders | NULL       | ALL  | NULL          | NULL | NULL    | NULL | 200000 |   100.00 | Using filesort |
 +----+-------------+--------+------------+------+---------------+------+---------+------+--------+----------+----------------+`,
       },
+      {
+        name: 'MySQL 8 树格式（EXPLAIN ANALYZE）',
+        text: `-> Nested loop inner join  (cost=4.70 rows=10) (actual time=0.05..0.12 rows=8 loops=1)
+    -> Table scan on t1  (cost=0.85 rows=10) (actual time=0.01..0.03 rows=10 loops=1)
+    -> Index lookup on t2 using PRIMARY (id=t1.id)  (cost=0.25 rows=1) (actual time=0.01..0.01 rows=1 loops=8)`,
+      },
     ],
     [],
   )
@@ -480,7 +497,7 @@ function ScoreCard({
   compareWith,
 }: {
   diagnosis: Diagnosis
-  meta?: { format: string; queryCost?: number; warnings: string[] }
+  meta?: { format: string; queryCost?: number; warnings: string[]; analyzed?: boolean }
   compareWith?: HistoryEntry | null
 }) {
   const color =
@@ -533,6 +550,11 @@ function ScoreCard({
           )}
           {meta?.format === 'table' && (
             <span className="sc-badge sc-badge-neutral">表格格式</span>
+          )}
+          {meta?.format === 'tree' && (
+            <span className="sc-badge sc-badge-neutral">
+              树格式{meta.analyzed ? '（ANALYZE）' : ''}
+            </span>
           )}
         </div>
         <p style={{ fontSize: 'var(--sc-text-sm)', color: 'var(--sc-ink-600)' }}>
@@ -946,3 +968,4 @@ const td: React.CSSProperties = {
 
 // 避免未使用告警（walkPlan 在 diagnose 里已用）
 void walkPlan
+

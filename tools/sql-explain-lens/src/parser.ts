@@ -37,19 +37,29 @@ export function parseExplain(raw: string): ParseResult {
     return { ok: false, error: '输入太长了（超过 20 万字符）', hint: '只贴 EXPLAIN 的输出即可' }
   }
 
+  // MySQL 8 树格式（EXPLAIN FORMAT=TREE / EXPLAIN ANALYZE）：
+  //   -> Nested loop inner join  (cost=4.70 rows=10)
+  //       -> Table scan on t1  (cost=0.85 rows=10)
+  // 必须先于 PostgreSQL 判断——MySQL 8 的树里也含 "Nested loop" 和 cost=，
+  // 之前被误判成 PostgreSQL（深测反馈 SQL-1）。
+  if (/^\s*->\s/.test(text) || /\n\s*->\s/.test(text)) {
+    return parseTreeExplain(text)
+  }
+
   // PostgreSQL 计划：专门提示，别笼统说"没识别出表格"
-  // 典型特征：Seq Scan / Index Scan / Bitmap Heap Scan / cost=... rows=... width=...
+  // 典型特征：Seq Scan / Index Scan / Bitmap Heap Scan / cost=a..b rows=N width=N
+  // 注意：PG 判据不再包含 "Nested Loop"（MySQL 树也有这个词，会误伤）。
   if (
-    /\b(Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan|Bitmap Index Scan|Hash Join|Merge Join|Nested Loop)\b/i.test(
+    /\b(Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan|Bitmap Index Scan|Hash Join|Merge Join)\b/i.test(
       text,
-    ) &&
-    /\bcost=\d/.test(text)
+    ) ||
+    /\(cost=\d+\.\d+\.\.\d+\.\d+ rows=\d+ width=\d+\)/.test(text)
   ) {
     return {
       ok: false,
       error: '看起来是 PostgreSQL 的执行计划（Seq Scan / cost=...）',
       hint:
-        '本工具目前只支持 MySQL / MariaDB 的 EXPLAIN（FORMAT=JSON 或传统表格）。' +
+        '本工具目前只支持 MySQL / MariaDB 的 EXPLAIN（FORMAT=JSON、传统表格或 FORMAT=TREE）。' +
         'PostgreSQL 的计划格式不同，暂未支持。',
     }
   }
@@ -363,6 +373,163 @@ function num(v: unknown): number | undefined {
 }
 
 /* ============================================================
+   MySQL 8 树格式解析（EXPLAIN FORMAT=TREE / EXPLAIN ANALYZE）
+
+   形态：
+     -> Nested loop inner join  (cost=4.70 rows=10)
+         -> Table scan on t1  (cost=0.85 rows=10)
+         -> Filter: (t1.a > 1)  (cost=0.35 rows=1) (actual time=0.05..0.05 rows=0 loops=1)
+
+   缩进 4 空格 = 下一层。每行以 `-> ` 开头。
+   解析出的节点挂进统一 PlanNode 树（kind=operation/table），
+   这样诊断、评分、展示都不用另起一套。
+   ============================================================ */
+
+
+function parseTreeExplain(text: string): ParseResult {
+  const warnings: string[] = []
+  const meta: ExplainMeta = { format: 'tree', warnings }
+
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
+  const nodes: Array<{ indent: number; node: PlanNode }> = []
+  let anyActual = false
+
+  for (const line of lines) {
+    // 缩进：`->` 前的空格数
+    const m = line.match(/^(\s*)->\s+(.*)$/)
+    if (!m) continue
+    const indent = m[1]!.length
+    const rest = m[2]!.trim()
+    if (!rest) continue
+
+    const node = parseTreeNodeLine(rest, warnings)
+    if (node.actual) anyActual = true
+    nodes.push({ indent, node })
+  }
+
+  if (nodes.length === 0) {
+    return {
+      ok: false,
+      error: '识别到树格式，但没有解析出任何节点',
+      hint: '确认贴的是 `EXPLAIN FORMAT=TREE` / `EXPLAIN ANALYZE` 的输出（每行以 -> 开头）',
+    }
+  }
+
+  // 用缩进建树：维护一条「祖先栈」
+  const root = makeNode({
+    kind: 'query',
+    label: '执行计划（树）',
+    rows: 0,
+    extra: [],
+    children: [],
+  })
+
+  const stack: Array<{ indent: number; node: PlanNode }> = [{ indent: -1, node: root }]
+
+  for (const item of nodes) {
+    while (stack.length > 1 && stack[stack.length - 1]!.indent >= item.indent) {
+      stack.pop()
+    }
+    const parent = stack[stack.length - 1]!.node
+    parent.children.push(item.node)
+    stack.push(item)
+  }
+
+  meta.analyzed = anyActual
+  return { ok: true, plan: root, meta }
+}
+
+/** 解析一个树节点行：`Table scan on t1  (cost=0.85 rows=10) (actual time=0.05..0.05 rows=0 loops=1)` */
+function parseTreeNodeLine(rest: string, warnings: string[]): PlanNode {
+  // 拆出末尾的两组括号：cost 和 actual
+  let body = rest
+
+  const actualMatch = body.match(/\(actual time=([\d.]+)\.\.([\d.]+)\s+rows=(\d+|[\d.]+)\s+loops=(\d+)\)\s*$/)
+  if (actualMatch) {
+    body = body.slice(0, actualMatch.index).trim()
+  }
+
+  const costMatch = body.match(/\(cost=([\d.]+)(?:\.\.([\d.]+))?\s+rows=([\d.]+)(?:\s+width=(\d+))?\)\s*$/)
+  if (costMatch) {
+    body = body.slice(0, costMatch.index).trim()
+  }
+
+  const cost = costMatch ? Number(costMatch[1]) : undefined
+  const estRows = costMatch ? Number(costMatch[3]) : 0
+
+  const actual = actualMatch
+    ? {
+        firstMs: Number(actualMatch[1]),
+        lastMs: Number(actualMatch[2]),
+        rows: Number(actualMatch[3]),
+        loops: Number(actualMatch[4]),
+      }
+    : undefined
+
+  // 从节点描述推断类型与表名
+  const lower = body.toLowerCase()
+  let kind: PlanNode['kind'] = 'operation'
+  let accessType: string | undefined
+  let tableName: string | undefined
+  let key: string | null = null
+
+  const onTable = body.match(/\bon\s+([A-Za-z_][\w$]*)/)
+  if (onTable) tableName = onTable[1]
+
+  if (/table scan on/.test(lower)) {
+    kind = 'table'
+    accessType = 'ALL'
+  } else if (/index scan on|covering index scan on|index only scan on/.test(lower)) {
+    kind = 'table'
+    accessType = 'index'
+  } else if (/index range scan on/.test(lower)) {
+    kind = 'table'
+    accessType = 'range'
+  } else if (/index lookup on|single-row index lookup/.test(lower)) {
+    kind = 'table'
+    accessType = 'ref'
+  } else if (/constant row from/.test(lower)) {
+    kind = 'table'
+    accessType = 'const'
+  } else if (/full-text index search/.test(lower)) {
+    kind = 'table'
+    accessType = 'fulltext'
+  }
+
+  // 用到的索引：`using PRIMARY` / `using idx_user`
+  const usingMatch = body.match(/\busing\s+([A-Za-z_][\w$]*)/i)
+  if (usingMatch) key = usingMatch[1]!
+
+  // 排序 / 临时表 / join buffer 在树里的写法
+  const usingFilesort = /using filesort|sort row|sort/i.test(body)
+  const usingTemporaryTable = /using temporary|temporary table/i.test(body)
+  const extra: string[] = []
+  if (/filesort/i.test(body)) extra.push('Using filesort')
+  if (/temporary/i.test(body)) extra.push('Using temporary')
+  if (/using join buffer|hash join|nested loop/i.test(body)) extra.push('Using join buffer')
+
+  if (!body) {
+    warnings.push('有一个树节点没有描述文本')
+  }
+
+  return makeNode({
+    kind,
+    label: tableName ?? body.slice(0, 80),
+    tableName,
+    accessType,
+    possibleKeys: [],
+    key,
+    rows: estRows,
+    extra,
+    usingFilesort,
+    usingTemporaryTable,
+    cost,
+    actual,
+    children: [],
+  })
+}
+
+/* ============================================================
    表格解析（EXPLAIN 传统输出）
 
    兼容：
@@ -581,6 +748,8 @@ function makeNode(partial: Partial<PlanNode> & { kind: PlanNode['kind']; label: 
     usingFilesort: partial.usingFilesort ?? false,
     usingTemporaryTable: partial.usingTemporaryTable ?? false,
     cost: partial.cost,
+    actual: partial.actual,
+    totalRows: partial.totalRows,
     children: partial.children ?? [],
   }
 }
@@ -615,4 +784,5 @@ export function collectTables(node: PlanNode): PlanNode[] {
 }
 
 export { TABLE_COLS }
+
 

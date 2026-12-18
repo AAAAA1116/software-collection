@@ -75,8 +75,8 @@ describe('变量替换', () => {
     assert.deepEqual(out, ['1', '2'])
   })
 
-  test('未定义的变量保持原样（不变成 undefined）', () => {
-    assert.equal(interpolate('{{missing}}', {}), '{{missing}}')
+  test('未定义的变量 → 空串（MOCK-1 反馈：不再把模板漏进响应体）', () => {
+    assert.equal(interpolate('{{missing}}', {}), '')
   })
 
   test('数字 / 布尔 / null 原样返回', () => {
@@ -206,13 +206,56 @@ describe('模板增强', () => {
     )
   })
 
-  test('没有默认值的未知变量仍原样保留', () => {
-    assert.equal(interpolate('{{missing}}', {}), '{{missing}}')
-    assert.equal(interpolate('{{missing|默认}}/{{alsoMissing}}', {}), '默认/{{alsoMissing}}')
+  test('没有默认值的未知变量 → 空串（MOCK-1 的 M3 验收）', () => {
+    assert.equal(interpolate('{{missing}}', {}), '')
+    assert.equal(interpolate('{{missing|默认}}/{{alsoMissing}}', {}), '默认/')
   })
 
   test('路径参数优先于内置变量', () => {
     assert.equal(interpolate('{{now}}', { now: 'param-wins' }, { now: 'builtin' }), 'param-wins')
+  })
+})
+
+describe('MOCK-1 模板上下文：query / body', () => {
+  test('query 参数可被 {{q}} 引用', () => {
+    assert.equal(interpolate('{{q}}', {}, { query: { q: 'hello' } }), 'hello')
+  })
+
+  test('query 里有值 → 优先于默认值；没有 → 用默认值', () => {
+    assert.equal(interpolate('{{q|默认}}', {}, { query: { q: 'hello' } }), 'hello')
+    assert.equal(interpolate('{{q|默认}}', {}, { query: {} }), '默认')
+  })
+
+  test('body 里的字段可被引用（标量）', () => {
+    assert.equal(interpolate('{{a}}', {}, { body: { a: 'frombody' } }), 'frombody')
+  })
+
+  test('body 嵌套对象用点号路径引用', () => {
+    assert.equal(interpolate('{{user.name}}', {}, { body: { user: { name: 'Alice' } } }), 'Alice')
+  })
+
+  test('优先级：路径参数 > query > body', () => {
+    assert.equal(
+      interpolate('{{x}}', { x: 'param' }, { query: { x: 'query' }, body: { x: 'body' } }),
+      'param',
+    )
+    assert.equal(interpolate('{{x}}', {}, { query: { x: 'query' }, body: { x: 'body' } }), 'query')
+  })
+
+  test('query 的重复键取第一个值', () => {
+    assert.equal(interpolate('{{q}}', {}, { query: { q: ['first', 'second'] } }), 'first')
+  })
+
+  test('原型链键不会被模板命中（安全）', () => {
+    assert.equal(interpolate('{{__proto__}}', {}, { body: { __proto__: 'x' } }), '')
+    assert.equal(interpolate('{{constructor}}', {}, {}), '')
+  })
+
+  test('值里带引号不会破坏 JSON 结构（只做字符串替换）', () => {
+    const out = interpolate({ q: '{{q}}' }, {}, { query: { q: 'he said "hi"' } })
+    assert.equal(out.q, 'he said "hi"')
+    // 序列化后仍是合法 JSON
+    assert.doesNotThrow(() => JSON.parse(JSON.stringify(out)))
   })
 })
 

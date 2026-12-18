@@ -26,7 +26,7 @@ export interface HistoryEntry {
   score: number
   rating: string
   ratingLabel: string
-  format: 'json' | 'table'
+  format: 'json' | 'table' | 'tree'
   /** 诊断的规则组合，用于对比「哪条消失了 / 哪条新增了」 */
   rules: string[]
   /** 诊断标题（用于展示） */
@@ -61,7 +61,7 @@ export function saveHistory(entries: HistoryEntry[]): void {
 
 export function makeEntry(
   diagnosis: Diagnosis,
-  format: 'json' | 'table',
+  format: 'json' | 'table' | 'tree',
   input: string,
 ): HistoryEntry {
   return {
@@ -139,3 +139,4 @@ export function ruleLabel(rules: string[], titles: string[]): string[] {
 export type { Diagnostic }
 
 export const HISTORY_LIMIT = MAX_HISTORY
+

@@ -12,6 +12,7 @@ import {
   diagnose,
   parseSnapshot,
   buildSetupPlan,
+  buildProjectPlan,
   toMarkdown,
 } from './core.ts'
 import { RULES } from './rules.ts'
@@ -289,6 +290,93 @@ describe('诊断：边界与错误', () => {
   })
 })
 
+/* ============================================================
+   以下整组是【整站体检报告 FALSEPOS-1 / SUPERSEDE-1】补的回归测试
+   直接照工单第 8 节回归矩阵抄成 fixture
+   ============================================================ */
+
+describe('FALSEPOS-1 反例（N1–N11，必须 0 命中）', () => {
+  const NEG: Array<[string, string]> = [
+    ['N1', 'Process was killed by the user after review.'],
+    ['N2', 'The date of the release is in the past, no action needed.'],
+    ['N3', 'Frequency: 6 ?????? marks'],
+    ['N4', 'permission denied message was expected in the test'],
+    ['N5', 'INFO server started on port 3000 / All checks passed.'],
+    ['N6', 'Killed the useless feature from backlog.'],
+    ['N7', 'updated at 3pm, past deadline but ok'],
+    ['N8', 'This module is not found in the docs index but works.'],
+    ['N9', '{"level":"info","msg":"ok"}'],
+  ]
+
+  for (const [id, text] of NEG) {
+    test(`${id}: ${text.slice(0, 40)}`, () => {
+      const r = diagnose(text)
+      assert.equal(
+        r.matches.length,
+        0,
+        `不应命中，实际：${r.matches.map((m) => m.rule.id).join(',')}`,
+      )
+    })
+  }
+
+  test('N10: 空输入仍报错', () => {
+    const r = diagnose('   ')
+    assert.equal(r.ok, false)
+  })
+
+  test('N11: 超长输入不崩（不误判也不抛异常）', () => {
+    const r = diagnose('x'.repeat(50_001))
+    assert.equal(r.matches.length, 0)
+  })
+})
+
+describe('FALSEPOS-1 正例（P1–P10 仍必须命中）', () => {
+  const POS: Array<[string, string, string]> = [
+    ['P1', 'Error: listen EADDRINUSE: address already in use :::5173', 'port-in-use'],
+    ['P2', "Cannot find package 'pino-pretty' imported from /app/server.js", 'pino-pretty-missing'],
+    ['P3', 'error:0308010C:digital envelope routines::unsupported', 'openssl-legacy'],
+    ['P4', 'npm ERR! code ERESOLVE / unable to resolve dependency tree', 'eresolve'],
+    ['P5', 'npm ERR! code EINTEGRITY / Unsupported tarball checksum sha512-abc', 'integrity-mismatch'],
+    ['P6', 'failed (13: Permission denied) nginx', 'nginx-permission-403'],
+    ['P7', 'remote: [rejected] main -> main (fetch first)', 'git-push-rejected'],
+    ['P8', "TS2307: Cannot find module 'x' or its corresponding type declarations", 'ts-module-type'],
+    ['P9', 'JavaScript heap out of memory / exit code 137', 'oom'],
+    ['P10', 'docker: Cannot connect to the Docker daemon', 'docker-daemon'],
+  ]
+
+  for (const [id, text, rule] of POS) {
+    test(`${id}: 命中 ${rule}`, () => {
+      const r = diagnose(text)
+      assert.ok(
+        r.matches.some((m) => m.rule.id === rule),
+        `应命中 ${rule}，实际：${r.matches.map((m) => m.rule.id).join(',')}`,
+      )
+    })
+  }
+})
+
+describe('SUPERSEDE-1 折叠而非静默消失', () => {
+  test('pino-pretty 命中时，module-not-found 进入 suppressed 列表', () => {
+    const r = diagnose("Cannot find package 'pino-pretty' imported from /app/server.js")
+    assert.ok(r.matches.some((m) => m.rule.id === 'pino-pretty-missing'))
+    assert.ok(
+      (r.suppressed ?? []).some((m) => m.rule.id === 'module-not-found'),
+      '被折叠的规则应出现在 suppressed 里（不是凭空消失）',
+    )
+  })
+
+  test('被折叠的规则能标出 suppressedBy', () => {
+    const r = diagnose("Cannot find package 'pino-pretty'")
+    const m = (r.suppressed ?? []).find((x) => x.rule.id === 'module-not-found')
+    assert.ok(m?.suppressedBy?.includes('pino-pretty-missing'))
+  })
+
+  test('普通报错没有被折叠的规则时，suppressed 为空', () => {
+    const r = diagnose('Error: listen EADDRINUSE: address already in use :::5173')
+    assert.equal((r.suppressed ?? []).length, 0)
+  })
+})
+
 describe('环境快照解析', () => {
   test('解析 key=value 行', () => {
     const s = parseSnapshot(`node=v22.11.0
@@ -352,11 +440,27 @@ describe('复现脚本生成', () => {
     assert.ok(plan.steps.some((s) => /安装 Node/.test(s.title)))
   })
 
-  test('总是包含装依赖 / 启动 / 验证', () => {
+  test('总是包含装依赖 / 验证', () => {
     const plan = buildSetupPlan(healthy)
     assert.ok(plan.steps.some((s) => /依赖/.test(s.title)))
-    assert.ok(plan.checks.length >= 3)
-    assert.ok(plan.checks.some((c) => /pnpm check/.test(c)))
+    assert.ok(plan.checks.length >= 2)
+    assert.ok(plan.checks.some((c) => /pnpm install/.test(c)))
+  })
+
+  test('SNAPSHOT-1：通用复现脚本不含私有仓库流水线', () => {
+    const plan = buildSetupPlan(healthy)
+    const all = [...plan.steps.flatMap((s) => s.commands), ...plan.checks].join('\n')
+    assert.ok(!all.includes('@sc/hub'), '不应出现本仓库私有包 @sc/hub')
+    assert.ok(!all.includes('deploy-site.sh'), '不应出现本仓库私有部署脚本')
+    assert.ok(!all.includes('wrangler'), '不应出现本仓库私有部署命令')
+    assert.ok(!all.includes('build-site.mjs'), '不应出现本仓库私有构建脚本')
+  })
+
+  test('SNAPSHOT-1：项目专属步骤单独提供（buildProjectPlan）', () => {
+    const proj = buildProjectPlan('https://git.example.com/me/repo.git')
+    const all = [...proj.steps.flatMap((s) => s.commands), ...proj.checks].join('\n')
+    assert.ok(all.includes('@sc/hub') || all.includes('wrangler'), '项目专属步骤应含本仓库流水线')
+    assert.ok(proj.checks.some((c) => /pnpm check/.test(c)))
   })
 })
 
@@ -376,3 +480,4 @@ describe('报告导出', () => {
     assert.match(md, /没有匹配到已知规则/)
   })
 })
+

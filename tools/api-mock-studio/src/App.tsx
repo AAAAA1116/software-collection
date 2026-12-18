@@ -7,7 +7,7 @@ import {
   type ChangeEvent,
   type CSSProperties,
 } from 'react'
-import { ToolShell, toMessage } from '@sc/ui'
+import { ToolShell, toMessage, LiveStatus } from '@sc/ui'
 import {
   buildAxiosSnippet,
   buildCurl,
@@ -222,6 +222,8 @@ export function App() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** X-1：屏幕阅读器播报（与 notice 同步） */
+  const [announce, setAnnounce] = useState('')
   const [busy, setBusy] = useState(false)
   const [importing, setImporting] = useState(false)
   const [testResult, setTestResult] = useState<TestResult | null>(null)
@@ -247,6 +249,8 @@ export function App() {
 
   const flash = useCallback((message: string) => {
     setNotice(message)
+    // X-1：同一句也播报给屏幕阅读器
+    setAnnounce(message)
   }, [])
 
   const loadRoutes = useCallback(async (incremental = false) => {
@@ -588,6 +592,8 @@ export function App() {
       subtitle="把接口约定变成可用的 mock 服务：写几个响应模板，立刻拿到可调用的地址——前端不用等后端。"
       slug="api-mock-studio"
     >
+      {/* X-1：屏幕阅读器播报（视觉上不可见） */}
+      <LiveStatus message={announce} />
       {IS_STATIC_MIRROR ? (
         <div
           className="sc-card"
@@ -788,6 +794,10 @@ export function App() {
               <p className="sc-hint">
                 模板支持 {'{{param}}'}、{'{{param|默认值}}'}、{'{{now}}'}、{'{{uuid}}'}
                 ——只做替换，不执行表达式。
+                <br />
+                {'{{param}}'} 的取值来源（优先级从高到低）：路径参数（/users/:id → {'{{id}}'}）、
+                query 字符串（?q=hello → {'{{q}}'}）、JSON 请求体（{'{"a":1}'} → {'{{a}}'}、
+                嵌套用 {'{{user.name}}'}）。都没找到且没写默认值 → 输出空串。
               </p>
             </div>
 
@@ -1306,3 +1316,4 @@ const codeBlock: CSSProperties = {
   overflowX: 'auto',
   wordBreak: 'break-all',
 }
+

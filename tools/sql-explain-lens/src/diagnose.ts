@@ -213,6 +213,41 @@ export function diagnose(plan: PlanNode): Diagnosis {
     }
   })
 
+  /* ============================================================
+     EXPLAIN ANALYZE 专属：估算 vs 实际（SQL-2）
+     这是 EXPLAIN ANALYZE 最有价值的信号——统计信息不准时，
+     优化器会按错误的行数估算选错计划。
+     阈值：实际 rows / 估算 rows ≥ 10 或 ≤ 0.1（差一个数量级）。
+     ============================================================ */
+  walkPlan(plan, (node) => {
+    if (!node.actual || node.rows <= 0) return
+    const est = node.rows
+    const act = node.actual.rows
+    // actual rows 是按 loops 均摊还是总？MySQL 的 actual rows 是「每次循环」的均值
+    const ratio = act / est
+    if (ratio >= 10 || (act <= est / 10 && act >= 0)) {
+      const under = ratio >= 10
+      diagnostics.push({
+        rule: 'estimate-mismatch',
+        severity: 'warning',
+        title: under ? '统计信息偏差：实际行数远多于估算' : '统计信息偏差：实际行数远少于估算',
+        nodeId: node.id,
+        nodeLabel: node.label,
+        evidence: `估算 rows=${est}，实际 rows=${act}（${under ? '实际是估算的 ' + ratio.toFixed(1) + ' 倍' : '实际只有估算的 ' + (ratio * 100).toFixed(0) + '%'}）`,
+        why:
+          `优化器估算这个节点会返回 ${est} 行，实际执行返回了 ${act} 行——` +
+          '两者差了一个数量级。**计划是基于错误估算选出来的**（优化器按估算行数决定走索引还是全表、JOIN 谁先谁后）。' +
+          '常见原因：表统计信息过期、数据分布倾斜（某列取值极不均匀）、或某列有大量 NULL。',
+        fix:
+          '① `ANALYZE TABLE <表>` 更新统计信息；' +
+          '② 如果数据倾斜严重，考虑给该列建直方图（MySQL 8 的 `ANALYZE TABLE ... UPDATE HISTOGRAM`）或改写查询让条件更精确；' +
+          '③ 若统计信息没问题但估算仍偏差大，那可能是条件里用了函数/隐式转换导致选择性估算失真。',
+        verify:
+          '重新 `EXPLAIN ANALYZE`：估算 rows 与实际 rows 应落在同一数量级（ratio < 10）。',
+      })
+    }
+  })
+
   // 去重：同一个 (rule, nodeId) 只保留一条
   const seen = new Set<string>()
   const uniq = diagnostics.filter((d) => {

@@ -21,6 +21,17 @@ export interface Rule {
   tags: string[]
   /** 命中正则（源码字符串，大小写不敏感） */
   patterns: string[]
+  /**
+   * 负例：命中其中任一正则 → 整条规则作废（FALSEPOS-1）。
+   * 用于拦住「一句正常英文恰好含关键词」的误诊。
+   * 例如 oom 的 `Killed` 不该匹配 "killed by the user"。
+   */
+  excludes?: string[]
+  /**
+   * 上下文要求：命中 pattern 后还要满足其一才出结论（FALSEPOS-1）。
+   * 用于把「Killed」这种通用词收窄到真正的 OOM 语境。
+   */
+  requires?: string[]
   /** 根因：为什么会这样。禁止写「可能是网络问题」这种废话 */
   cause: string
   /** 可复制执行的修复步骤 */
@@ -283,6 +294,29 @@ export const RULES: Rule[] = [
       'Cannot allocate memory',
       'std::bad_alloc',
     ],
+    // FALSEPOS-1：`Killed` 单独出现时太容易误伤（"killed the feature"）。
+    // 下面这些是真正的 OOM 语境标志。
+    requires: [
+      'Out of memory',
+      'out of memory',
+      'OOMKilled',
+      'exit code 137',
+      'Cannot allocate memory',
+      'std::bad_alloc',
+      'heap out of memory',
+      'Killed process',
+      'signal 9',
+      'SIGKILL',
+      'OOM killer',
+    ],
+    excludes: [
+      'killed by the user',
+      'killed the ',
+      'killed in ',
+      'killed off',
+      'killed it',
+      'was killed by',
+    ],
     cause:
       '进程申请的内存超过可用上限。两种：① Node 堆到上限（V8 默认约 2G / 视机器而定）；' +
       '② 整机内存不够被内核 OOM killer 杀掉（exit 137 = 128+9 SIGKILL）。' +
@@ -388,7 +422,17 @@ export const RULES: Rule[] = [
     title: '权限不足（EACCES）',
     severity: 'blocking',
     tags: ['权限', '文件系统'],
-    patterns: ['EACCES', 'operation not permitted', 'permission denied'],
+    // FALSEPOS-1：裸 "permission denied" 会命中「permission denied message was
+    // expected in the test」这种说明文字。要求带错误码或跟随典型的错误标点
+    //（": Permission denied" / "Permission denied (" / "permission denied)"）。
+    patterns: [
+      'EACCES',
+      'EPERM',
+      'operation not permitted',
+      'permission denied\\s*[:（(]',
+      'permission denied\\s*\\)',
+      ':\\s*permission denied',
+    ],
     cause: '对目标文件/目录没有写权限，或文件被占用（Windows 上删除/改名正在被打开的文件）。',
     fixes: [
       '看报错里的具体路径，确认属主和权限：`ls -l <路径>`',
@@ -471,12 +515,15 @@ export const RULES: Rule[] = [
     title: '导出文件在 Excel 里中文乱码（缺 UTF-8 BOM）',
     severity: 'warning',
     tags: ['导出', '编码', '前端'],
+    // FALSEPOS-1：裸 `??????` 会命中任意含连续问号的文本（"Frequency: 6 ?????? marks"）。
+    // 必须依靠 CSV/Excel/乱码 语境，而不是靠问号本身。
     patterns: [
-      'CSV.*乱码',
-      'Excel.*乱码',
-      '中文.*问号',
-      '\\?\\?\\?\\?\\?\\?',
+      'CSV.{0,10}乱码',
+      'Excel.{0,10}乱码',
+      '中文.{0,6}(乱码|问号)',
+      '导出.{0,10}(乱码|问号)',
     ],
+    requires: ['CSV', 'Excel', '乱码', '问号', '导出', 'BOM', 'GBK'],
     cause:
       'CSV 内容本身是 UTF-8 且完全正确，但没有 BOM。中文版 Excel 对无 BOM 文件默认按 ANSI(GBK) 解码，' +
       'UTF-8 的中文字节解不出来 → 全变成 `??????`，只有数字和英文标点正常。',
@@ -493,7 +540,10 @@ export const RULES: Rule[] = [
     title: '系统时间不正确导致证书/签名失败',
     severity: 'warning',
     tags: ['系统', '证书'],
-    patterns: ['certificate has expired', 'CERT_HAS_EXPIRED', 'not yet valid', 'date.*past'],
+    // FALSEPOS-1：`date.*past` 会把 "the date ... is in the past" 这种普通句子算进来。
+    // 只保留证书/签名语境里真正的时间问题措辞。
+    patterns: ['certificate has expired', 'CERT_HAS_EXPIRED', 'not yet valid', 'certificate.*not yet valid'],
+    excludes: ['date of the release', 'release is in the past', 'in the past, no action'],
     cause: '系统时间偏差会让证书有效期校验失败（也影响 git commit 时间戳）。',
     fixes: [
       'Linux：`sudo timedatectl set-ntp true`；检查 `timedatectl`',

@@ -36,7 +36,7 @@ const OWNER_B = 'e2e-owner-b-1234567890'
 const OWNER_C = 'e2e-owner-c-1234567890'
 const OWNER_STORAGE_KEY = 'sc-api-mock-owner'
 const ORIGIN = 'http://localhost:5173'
-const MAX_PER_OWNER = 6
+const MAX_PER_OWNER = 12
 
 const RED = '\x1b[31m'
 const GREEN = '\x1b[32m'
@@ -257,6 +257,35 @@ if (up) {
 
     const trailing = await callMock('/users/42/')
     check('尾斜杠容错仍生效（200）', trailing.status === 200)
+
+    /* ---------- 5b. MOCK-1 模板上下文：query / body / 默认值 / 缺失 ---------- */
+    {
+      await createRoute(OWNER_A, {
+        method: 'GET',
+        path: '/tpl-query',
+        body: { q: '{{q}}', q2: '{{q2|默认}}', missing: '{{nope}}' },
+      })
+      const q1 = await callMock('/tpl-query?q=hello')
+      check('M1: query 参数可被 {{q}} 引用', q1.json?.q === 'hello', JSON.stringify(q1.json))
+      check('M4: query 缺失时用默认值 {{q2|默认}}', q1.json?.q2 === '默认', JSON.stringify(q1.json))
+      check('M3: 未定义且无默认值 → 空串（不是原文）', q1.json?.missing === '', JSON.stringify(q1.json))
+
+      await createRoute(OWNER_A, {
+        method: 'POST',
+        path: '/tpl-body',
+        body: { a: '{{a}}', nested: '{{user.name}}' },
+      })
+      const b1 = await callMock('/tpl-body', {
+        method: 'POST',
+        body: { a: 'frombody', user: { name: 'Alice' } },
+      })
+      check('M2: POST body 字段可被 {{a}} 引用', b1.json?.a === 'frombody', JSON.stringify(b1.json))
+      check('M2: 嵌套 body 用点号路径 {{user.name}}', b1.json?.nested === 'Alice', JSON.stringify(b1.json))
+
+      await createRoute(OWNER_A, { method: 'POST', path: '/tpl-echo', body: { a: '{{a}}' } })
+      const b2 = await callMock('/tpl-echo', { method: 'POST', body: { a: 1 } })
+      check('M2: 数字 body 值也能替换', b2.json?.a === '1', JSON.stringify(b2.json))
+    }
 
     /* ---------- 6. 延迟 / 状态码 ---------- */
     const t0 = Date.now()
@@ -652,3 +681,4 @@ if (failed > 0) {
 } else {
   console.log(`${GREEN}全部通过${RESET}\n`)
 }
+

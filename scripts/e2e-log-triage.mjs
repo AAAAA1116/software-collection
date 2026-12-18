@@ -97,7 +97,56 @@ try {
   body = await page.locator('body').innerText()
   check('无时间戳时仍能分析', body.includes('模式') || body.includes('ERROR boom'))
 
-  /* ---------- 5. 移动端 ---------- */
+  /* ---------- 5. 整站体检 P0 回归（TZ-1 / TRUNC-1 / MULTI-1 / MERGE-1 / FMT-1 / LVL-1） ---------- */
+  await page.setViewportSize({ width: 1100, height: 900 })
+
+  // TZ-1：混时区日志 → 提示 + 时间轴对齐
+  await page.getByRole('button', { name: '清空' }).click()
+  await page.locator('#log-input').fill(
+    '2026-12-18T10:00:01+08:00 ERROR a\n2026-12-18T02:00:02Z ERROR b\n2026-12-18T10:00:03.123+08:00 ERROR c',
+  )
+  await page.getByRole('button', { name: '开始分拣' }).click()
+  await page.waitForTimeout(600)
+  body = await page.locator('body').innerText()
+  check('TZ-1：混时区给出提示', body.includes('时区标记'))
+
+  // MULTI-1：Java 异常栈合并成一条记录
+  await page.getByRole('button', { name: '清空' }).click()
+  await page.locator('#log-input').fill(
+    '2026-12-18T10:00:01 ERROR Failed to process request\njava.lang.NullPointerException: x is null\n    at com.example.Foo.bar(Foo.java:10)\n    at com.example.Main.main(Main.java:5)',
+  )
+  await page.getByRole('button', { name: '开始分拣' }).click()
+  await page.waitForTimeout(600)
+  body = await page.locator('body').innerText()
+  check('MULTI-1：多行异常合并（出现「逻辑记录」）', body.includes('逻辑记录'))
+  check('MULTI-1：Java 栈不再拆成多个模式', !body.includes('at com.example.Foo.bar') || body.includes('Failed to process request'))
+
+  // LVL-1：无级别的 HTTP 500 判为 error
+  await page.getByRole('button', { name: '清空' }).click()
+  await page.locator('#log-input').fill('GET /api/foo 500 1234ms\nGET /api/bar 404 12ms')
+  await page.getByRole('button', { name: '开始分拣' }).click()
+  await page.waitForTimeout(600)
+  body = await page.locator('body').innerText()
+  check('LVL-1：HTTP 500 识别为错误级', body.includes('错误'))
+
+  // TRUNC-1：超 5 万行给出截断警告 + 切换按钮（直接构造 60000 行）
+  // 注意：不能用 page.fill（6 万行太长会超时），用原生 setter + input 事件喂给 React
+  const bigLog = Array.from({ length: 60000 }, (_, i) => `2026-12-18T10:00:00 INFO line ${i % 7}`).join('\n')
+  await page.getByRole('button', { name: '清空' }).click()
+  await page.evaluate((text) => {
+    const el = document.querySelector('#log-input')
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set
+    setter.call(el, text)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }, bigLog)
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: '开始分拣' }).click()
+  await page.waitForTimeout(2500)
+  body = await page.locator('body').innerText()
+  check('TRUNC-1：超 5 万行给出截断警告', body.includes('只分析了') || body.includes('没有参与'))
+  check('TRUNC-1：提供「改看最后 5 万行」入口', (await page.getByRole('button', { name: /最后 5 万行/ }).count()) > 0)
+
+  /* ---------- 6. 移动端 ---------- */
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: '清空' }).click()
   await page.locator('#log-input').fill(sample())
@@ -106,7 +155,7 @@ try {
   const overflow = await page.evaluate(() => document.body.scrollWidth)
   check('移动端无横向溢出', overflow <= 392, `scrollWidth=${overflow}`)
 
-  /* ---------- 6. 无错误 ---------- */
+  /* ---------- 7. 无错误 ---------- */
   check('无 console 错误', errors.length === 0, errors.slice(0, 2).join(' | '))
   check('无失败请求', badRequests.length === 0, badRequests.slice(0, 2).join(' | '))
 } catch (err) {

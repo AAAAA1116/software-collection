@@ -499,7 +499,16 @@ async function handleMock(request, reply) {
   }
   reply.header('X-Mock-Route', route.id)
 
-  const body = interpolate(route.body, params)
+  // 模板上下文：路径参数 > query > body（MOCK-1）。
+  // 之前只传了路径参数，所以 {{q}} / {{a}} 这类引用永远落空，模板卖点打折扣。
+  // Fastify 已把 query 解析到 request.query；JSON body 解析到 request.body
+  //（非 JSON body 时为字符串，interpolate 会忽略非对象值）。
+  const templateQuery = request.query && typeof request.query === 'object' ? request.query : undefined
+  const templateBody =
+    request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+      ? request.body
+      : undefined
+  const body = interpolate(route.body, params, { query: templateQuery, body: templateBody })
 
   recordLog({
     request,

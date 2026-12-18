@@ -34,10 +34,11 @@ export const SOURCE_LABEL: Record<Source, string> = {
 }
 
 /** 紧急度分组 */
-export type Urgency = 'overdue' | 'today' | 'soon' | 'week' | 'later'
+export type Urgency = 'overdue' | 'today-past' | 'today' | 'soon' | 'week' | 'later'
 
 export const URGENCY_LABEL: Record<Urgency, string> = {
   overdue: '已逾期',
+  'today-past': '今天（已过时刻）',
   today: '今天',
   soon: '3 天内',
   week: '本周',
@@ -51,6 +52,11 @@ const DAY_MS = 86_400_000
  * 关键决策：用「自然日差」而不是「小时差」。
  * 理由：23:00 的 ddl 和 01:00 的 ddl 对我来说都是"今天要交"，
  *       按小时算会显示成"2小时后"和"4小时后"，没有区分意义。
+ *
+ * 但「今天已过时刻」必须单独成组（DDL-3）：
+ * 之前按自然日分组，所以 19:30 已过的条目还在"今天"组，
+ * 而卡片文案按毫秒判断显示"已逾期" → 头部统计/分组/卡片三处自相矛盾。
+ * 现在：dueAt < now 且还是今天 → 'today-past'。
  */
 export function getUrgency(dueAt: number, now = Date.now()): Urgency {
   const dueDay = startOfDay(dueAt)
@@ -58,7 +64,7 @@ export function getUrgency(dueAt: number, now = Date.now()): Urgency {
   const dayDiff = Math.round((dueDay - today) / DAY_MS)
 
   if (dayDiff < 0) return 'overdue'
-  if (dayDiff === 0) return 'today'
+  if (dayDiff === 0) return dueAt < now ? 'today-past' : 'today'
   if (dayDiff <= 3) return 'soon'
   if (dayDiff <= 7) return 'week'
   return 'later'
@@ -71,10 +77,11 @@ export function getUrgency(dueAt: number, now = Date.now()): Urgency {
  */
 const URGENCY_ORDER: Record<Urgency, number> = {
   overdue: 0,
-  today: 1,
-  soon: 2,
-  week: 3,
-  later: 4,
+  'today-past': 1,
+  today: 2,
+  soon: 3,
+  week: 4,
+  later: 5,
 }
 
 export function sortItems(items: DdlItem[], now = Date.now()): DdlItem[] {
@@ -101,7 +108,7 @@ export function groupByUrgency(
   now = Date.now(),
 ): Array<{ urgency: Urgency; items: DdlItem[] }> {
   const sorted = sortItems(items, now)
-  const order: Urgency[] = ['overdue', 'today', 'soon', 'week', 'later']
+  const order: Urgency[] = ['overdue', 'today-past', 'today', 'soon', 'week', 'later']
   const buckets = new Map<Urgency, DdlItem[]>()
 
   for (const item of sorted) {
@@ -661,8 +668,45 @@ export function toCsv(items: DdlItem[]): string {
 }
 
 function escapeCsv(v: string): string {
-  if (/[",\n]/.test(v)) return `"${v.replace(/"/g, '""')}"`
-  return v
+  // DDL-4 CSV 公式注入：以 = + - @ 或制表符开头的单元格会被 Excel 当公式求值。
+  // 前置一个单引号让表格软件把它当文本（'=1+1 在单元格里显示 =1+1）。
+  let s = v
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
+  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`
+  return s
+}
+
+/** RFC 5545：每行不超过 75 个 octet，续行以单个空格开头（DDL-5） */
+function foldIcsLine(line: string): string {
+  if (line.length === 0) return line
+  // 纯 ASCII 快路径（绝大多数情况）
+  let ascii = true
+  for (let i = 0; i < line.length; i++) {
+    if (line.charCodeAt(i) > 0x7f) {
+      ascii = false
+      break
+    }
+  }
+  if (ascii && line.length <= 75) return line
+
+  const encoder = new TextEncoder()
+  const out: string[] = []
+  let cur = ''
+  let curBytes = 0
+  let limit = 75
+  for (const ch of line) {
+    const b = encoder.encode(ch).length
+    if (curBytes + b > limit) {
+      out.push(cur)
+      cur = ''
+      curBytes = 0
+      limit = 74 // 续行要加一个前导空格，所以本行内容最多 74
+    }
+    cur += ch
+    curBytes += b
+  }
+  out.push(cur)
+  return out.join('\r\n ')
 }
 
 /** ICS 日历格式，能导入手机日历 */
@@ -698,7 +742,7 @@ export function toIcs(items: DdlItem[], calendarName = 'DDL 汇总台'): string 
   }
 
   lines.push('END:VCALENDAR')
-  return lines.join('\r\n')
+  return lines.map(foldIcsLine).join('\r\n')
 }
 
 function escapeIcs(v: string): string {
@@ -709,4 +753,171 @@ export function formatDateTime(ts: number): string {
   const d = new Date(ts)
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/* ============================================================
+   DDL-6 重复检测
+   ============================================================ */
+
+/** 判断两个条目是否「同一条」：课程 + 任务 + 截止时间都相同 */
+export function isDuplicate(
+  a: { course: string; title: string; dueAt: number },
+  b: { course: string; title: string; dueAt: number },
+): boolean {
+  return a.course === b.course && a.title === b.title && a.dueAt === b.dueAt
+}
+
+/** 在新条目里找是否已存在重复 */
+export function findDuplicate(items: DdlItem[], candidate: { course: string; title: string; dueAt: number }): DdlItem | null {
+  return items.find((it) => isDuplicate(it, candidate)) ?? null
+}
+
+/* ============================================================
+   DDL-2 导入（CSV / JSON 回灌）
+
+   导出是 CSV/ICS，但之前只能导出不能回灌。这里实现：
+   - JSON：`importJson` —— 接受 `DdlItem[]`（自己导出的完整结构）
+   - CSV：`importCsv` —— 接受自己导出的 CSV（含 BOM 也接受）
+   解析是「宽松」的：能读回自己导出的格式即可，不追求兼容任意 CSV。
+   ============================================================ */
+
+export interface ImportResult {
+  items: DdlItem[]
+  skipped: number
+  error?: string
+}
+
+/** 从 JSON 字符串导入（支持数组，也支持 {items: [...]}） */
+export function importJson(raw: string): ImportResult {
+  let doc: unknown
+  try {
+    doc = JSON.parse(raw)
+  } catch (e) {
+    return { items: [], skipped: 0, error: `不是合法 JSON：${(e as Error).message}` }
+  }
+  const list = Array.isArray(doc)
+    ? doc
+    : doc && typeof doc === 'object' && Array.isArray((doc as { items?: unknown }).items)
+      ? (doc as { items: unknown[] }).items
+      : null
+  if (!list) return { items: [], skipped: 0, error: 'JSON 里没找到条目数组' }
+
+  const items: DdlItem[] = []
+  let skipped = 0
+  for (const v of list) {
+    if (
+      v &&
+      typeof v === 'object' &&
+      typeof (v as DdlItem).course === 'string' &&
+      typeof (v as DdlItem).title === 'string' &&
+      typeof (v as DdlItem).dueAt === 'number'
+    ) {
+      const o = v as Partial<DdlItem>
+      items.push({
+        id: typeof o.id === 'string' ? o.id : `imp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        course: o.course!,
+        title: o.title!,
+        dueAt: o.dueAt!,
+        source: (o.source as Source) ?? 'note',
+        weight: (o.weight as 1 | 2 | 3) ?? 2,
+        done: Boolean(o.done),
+        createdAt: typeof o.createdAt === 'number' ? o.createdAt : Date.now(),
+      })
+    } else {
+      skipped++
+    }
+  }
+  return { items, skipped }
+}
+
+/** 简单 CSV 切分（支持双引号转义） */
+function splitCsvRow(line: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  let inQuotes = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"'
+          i++
+        } else {
+          inQuotes = false
+        }
+      } else {
+        cur += ch
+      }
+    } else if (ch === '"') {
+      inQuotes = true
+    } else if (ch === ',') {
+      out.push(cur)
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  out.push(cur)
+  return out
+}
+
+/** 从自己导出的 CSV 导入（表头：课程,任务,截止时间,来源,重要度,状态） */
+export function importCsv(raw: string): ImportResult {
+  const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const lines = text.split('\n').filter((l) => l.trim().length > 0)
+  if (lines.length === 0) return { items: [], skipped: 0, error: 'CSV 是空的' }
+
+  const header = splitCsvRow(lines[0]!)
+  const col = (name: string) => header.findIndex((h) => h.trim() === name)
+  const iCourse = col('课程')
+  const iTitle = col('任务')
+  const iDue = col('截止时间')
+  const iSource = col('来源')
+  const iWeight = col('重要度')
+  const iDone = col('状态')
+  if (iCourse < 0 || iTitle < 0 || iDue < 0) {
+    return { items: [], skipped: 0, error: 'CSV 缺少必需的列（课程/任务/截止时间）' }
+  }
+
+  const sourceLabelToKey = new Map<string, Source>()
+  for (const [k, v] of Object.entries(SOURCE_LABEL)) sourceLabelToKey.set(v, k as Source)
+
+  const items: DdlItem[] = []
+  let skipped = 0
+  for (let i = 1; i < lines.length; i++) {
+    const cells = splitCsvRow(lines[i]!)
+    const course = (cells[iCourse] ?? '').trim()
+    const title = (cells[iTitle] ?? '').trim()
+    const dueStr = (cells[iDue] ?? '').trim()
+    // 截止时间是 "YYYY-MM-DD HH:mm"（本地时间）
+    const m = dueStr.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/)
+    if (!course || !title || !m) {
+      skipped++
+      continue
+    }
+    const dueAt = new Date(
+      Number(m[1]),
+      Number(m[2]) - 1,
+      Number(m[3]),
+      Number(m[4]),
+      Number(m[5]),
+    ).getTime()
+    if (!Number.isFinite(dueAt)) {
+      skipped++
+      continue
+    }
+    const sourceLabel = (cells[iSource] ?? '').trim()
+    const weightNum = Number((cells[iWeight] ?? '').trim())
+    items.push({
+      id: `imp-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+      course,
+      title,
+      dueAt,
+      source: sourceLabelToKey.get(sourceLabel) ?? 'note',
+      weight: weightNum === 1 || weightNum === 3 ? weightNum : 2,
+      done: (cells[iDone] ?? '').trim() === '已完成',
+      createdAt: Date.now(),
+    })
+  }
+  return { items, skipped }
 }

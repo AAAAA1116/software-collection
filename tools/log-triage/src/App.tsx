@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useRef } from 'react'
-import { ToolShell, toMessage } from '@sc/ui'
+import { ToolShell, toMessage, LiveStatus } from '@sc/ui'
 import {
   triage,
   toMarkdown,
@@ -37,26 +37,39 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [showAll, setShowAll] = useState(false)
   const [onlySpikes, setOnlySpikes] = useState(false)
+  /** X-1：屏幕阅读器播报摘要 */
+  const [announce, setAnnounce] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  const handleTriage = useCallback(() => {
+  const handleTriage = useCallback((tail = false) => {
     try {
       const text = input.trim()
       if (!text) {
         setError('先把日志贴进来')
         setResult(null)
+        setAnnounce('请先粘贴日志')
         return
       }
       if (text.length > 5_000_000) {
         setError('太大了（超过 500 万字符），先切一部分（比如只看最后几万行）')
         setResult(null)
+        setAnnounce('输入过大，请先切分日志')
         return
       }
       setError(null)
-      setResult(triage(text))
+      const r = triage(text, { tail })
+      setResult(r)
+      // X-1：分析完成后的摘要播报（含截断提醒）
+      const truncNote = r.truncated
+        ? `；注意只分析了 ${r.truncated.analysedLines} 行，另有 ${r.truncated.droppedLines} 行未参与`
+        : ''
+      setAnnounce(
+        `分析完成：${r.parsedLines} 行，${r.groups.length} 个模式${truncNote}`,
+      )
     } catch (err) {
       setError(toMessage(err))
       setResult(null)
+      setAnnounce('分析失败：' + toMessage(err))
     }
   }, [input])
 
@@ -87,6 +100,8 @@ export function App() {
       slug="log-triage"
     >
       <div className="sc-stack" style={{ gap: 'var(--sc-space-5)' }}>
+        {/* X-1：屏幕阅读器播报（视觉上不可见） */}
+        <LiveStatus message={announce} />
         {/* ---------- 输入 ---------- */}
         <div className="sc-card">
           <label className="sc-label" htmlFor="log-input">
@@ -115,7 +130,7 @@ export function App() {
           )}
 
           <div className="sc-row sc-wrap" style={{ marginTop: 'var(--sc-space-3)', gap: 'var(--sc-space-2)' }}>
-            <button type="button" className="sc-btn sc-btn-primary" onClick={handleTriage}>
+            <button type="button" className="sc-btn sc-btn-primary" onClick={() => handleTriage(false)}>
               开始分拣
             </button>
             {input && (
@@ -153,6 +168,57 @@ export function App() {
 
         {result && result.groups.length > 0 && (
           <>
+            {/* TRUNC-1：超过上限时明确告知，并给用户切换权 */}
+            {result.truncated && (
+              <div
+                className="sc-card"
+                style={{
+                  borderColor: 'var(--sc-warning)',
+                  background: 'rgba(245, 158, 11, 0.08)',
+                }}
+                role="status"
+              >
+                <div className="sc-row-between sc-wrap" style={{ gap: 'var(--sc-space-3)' }}>
+                  <div>
+                    <strong style={{ color: 'var(--sc-warning)', fontSize: 'var(--sc-text-sm)' }}>
+                      只分析了 {result.truncated.analysedLines.toLocaleString()} 行
+                    </strong>
+                    <p className="sc-hint" style={{ marginTop: 2 }}>
+                      还有 {result.truncated.droppedLines.toLocaleString()} 行没有参与
+                      （上限 {result.truncated.limit.toLocaleString()} 行）。
+                      日志可能在被丢掉的那段里才出事。
+                    </p>
+                  </div>
+                  <div className="sc-row" style={{ gap: 'var(--sc-space-2)', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="sc-btn sc-btn-sm"
+                      onClick={() => handleTriage(true)}
+                    >
+                      改看最后 5 万行
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TZ-1：出现多种时区标记时给提示 */}
+            {result.tzOffsets && result.tzOffsets.length >= 2 && (
+              <div
+                className="sc-card"
+                style={{ borderColor: 'var(--sc-accent)', background: 'var(--sc-accent-soft)' }}
+                role="status"
+              >
+                <strong style={{ fontSize: 'var(--sc-text-sm)' }}>
+                  检测到 {result.tzOffsets.length} 种时区标记（{result.tzOffsets.join(' / ')}）
+                </strong>
+                <p className="sc-hint" style={{ marginTop: 2 }}>
+                  已统一换算成绝对时间再排序/分组，所以时间范围不会被时区差拉歪；
+                  但「今天/昨天」这类按本机时区的展示可能与你日志原时区相差数小时。
+                </p>
+              </div>
+            )}
+
             {/* 概览 */}
             <Stats row={result} />
 
@@ -321,6 +387,9 @@ function Stats({ row }: { row: TriageResult }) {
         <StatBlock label="有效行" value={row.parsedLines.toLocaleString()} />
         <StatBlock label="模式数" value={row.groups.length.toLocaleString()} />
         <StatBlock label="带时间戳" value={row.timedLines.toLocaleString()} />
+        {typeof row.recordCount === 'number' && (
+          <StatBlock label="逻辑记录" value={row.recordCount.toLocaleString()} />
+        )}
       </div>
 
       <div
@@ -332,6 +401,7 @@ function Stats({ row }: { row: TriageResult }) {
         </span>
         <span className="sc-muted">耗时 {row.elapsedMs} ms</span>
         {row.skippedLines > 0 && <span className="sc-muted">跳过空行 {row.skippedLines}</span>}
+        {row.hasTimeOnly && <span className="sc-muted">仅时间（无日期）</span>}
       </div>
 
       <div

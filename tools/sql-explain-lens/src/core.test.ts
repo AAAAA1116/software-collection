@@ -502,3 +502,126 @@ describe('回归：SCORE_RULES 与评分逻辑一致', () => {
     assert.match(SCORE_RULES, /2/)
   })
 })
+
+/* ============================================================
+   以下整组是【整站体检报告】补的回归测试（S1 / S2 / S6）
+   ============================================================ */
+
+describe('回归：MySQL 8 树格式（SQL-1）', () => {
+  const TREE = `-> Nested loop inner join  (cost=4.70 rows=10)
+    -> Table scan on t1  (cost=0.85 rows=10)
+    -> Index lookup on t2 using PRIMARY (id=t1.id)  (cost=0.25 rows=1)`
+
+  test('S1: 树格式解析成功，不再误判成 PostgreSQL', () => {
+    resetIds()
+    const r = parseExplain(TREE)
+    assert.equal(r.ok, true, r.ok ? '' : r.error)
+    if (!r.ok) return
+    assert.equal(r.meta.format, 'tree')
+  })
+
+  test('S1: 树节点被正确建树（t1 / t2 是同一父节点下的表）', () => {
+    resetIds()
+    const r = parseExplain(TREE)
+    if (!r.ok) return
+    const tables = collectTables(r.plan)
+    assert.equal(tables.length, 2)
+    assert.equal(tables[0]!.tableName, 't1')
+    assert.equal(tables[0]!.accessType, 'ALL')
+    assert.equal(tables[1]!.tableName, 't2')
+    assert.equal(tables[1]!.key, 'PRIMARY')
+  })
+
+  test('S1: 嵌套层级正确（Nested loop 下的子节点）', () => {
+    resetIds()
+    const r = parseExplain(TREE)
+    if (!r.ok) return
+    const labels: string[] = []
+    walkPlan(r.plan, (n) => labels.push(n.label))
+    assert.ok(labels.some((l) => /Nested loop/i.test(l)))
+    assert.ok(labels.some((l) => l === 't1'))
+  })
+
+  test('S1: 缩进 4 空格决定父子关系', () => {
+    resetIds()
+    const r = parseExplain(`-> Sort  (cost=10.0 rows=5)
+    -> Table scan on a  (cost=1.0 rows=5)
+        -> Index lookup on b  (cost=0.5 rows=1)`)
+    assert.equal(r.ok, true)
+    if (!r.ok) return
+    // 根 → Sort → a → b（b 是 a 的子）
+    let depthOfB = -1
+    walkPlan(r.plan, (n, depth) => {
+      if (n.label === 'b') depthOfB = depth
+    })
+    assert.ok(depthOfB >= 3, `b 的深度应为 3，实际 ${depthOfB}`)
+  })
+})
+
+describe('回归：EXPLAIN ANALYZE（SQL-2）', () => {
+  const ANALYZE = `-> Filter: (t1.a > 1)  (cost=0.35 rows=1) (actual time=0.05..0.05 rows=0 loops=1)
+    -> Table scan on t1  (cost=0.35 rows=1) (actual time=0.01..0.03 rows=1 loops=1)`
+
+  test('S2: ANALYZE 输出能解析', () => {
+    resetIds()
+    const r = parseExplain(ANALYZE)
+    assert.equal(r.ok, true, r.ok ? '' : r.error)
+    if (!r.ok) return
+    assert.equal(r.meta.analyzed, true)
+  })
+
+  test('S2: actual 字段被解析（rows / loops / time）', () => {
+    resetIds()
+    const r = parseExplain(ANALYZE)
+    if (!r.ok) return
+    let found = false
+    walkPlan(r.plan, (n) => {
+      if (n.actual) {
+        found = true
+        assert.equal(typeof n.actual.rows, 'number')
+        assert.equal(typeof n.actual.loops, 'number')
+      }
+    })
+    assert.ok(found, '应有节点带 actual 数据')
+  })
+
+  test('S2: 估算 vs 实际 差一个数量级 → 统计信息偏差', () => {
+    resetIds()
+    const big = `-> Filter: (t1.a > 1)  (cost=0.35 rows=1) (actual time=0.05..12.0 rows=5000 loops=1)
+    -> Table scan on t1  (cost=0.35 rows=1) (actual time=0.01..8.0 rows=5000 loops=1)`
+    const r = parseExplain(big)
+    assert.equal(r.ok, true)
+    if (!r.ok) return
+    const d = diagnose(r.plan)
+    const hit = d.diagnostics.find((x) => x.rule === 'estimate-mismatch')
+    assert.ok(hit, '应命中 estimate-mismatch')
+    assert.match(hit!.why, /估算|实际/)
+    assert.ok(hit!.fix.includes('ANALYZE TABLE'))
+  })
+
+  test('S2: 估算与实际接近 → 不误报', () => {
+    resetIds()
+    const okPlan = `-> Filter: (t1.a > 1)  (cost=0.35 rows=100) (actual time=0.05..0.5 rows=95 loops=1)`
+    const r = parseExplain(okPlan)
+    if (!r.ok) return
+    const d = diagnose(r.plan)
+    assert.ok(!d.diagnostics.some((x) => x.rule === 'estimate-mismatch'))
+  })
+})
+
+describe('回归：真 PostgreSQL 仍被拒绝（S6）', () => {
+  test('Seq Scan + cost=a..b rows=N width=N → 拒绝并点名 PostgreSQL', () => {
+    const r = parseExplain('Seq Scan on orders  (cost=0.00..35.50 rows=2550 width=4)\n  Filter: (user_id = 1)')
+    assert.equal(r.ok, false)
+    if (!r.ok) {
+      assert.match(r.error, /PostgreSQL/)
+      assert.match(r.hint ?? '', /MySQL/)
+    }
+  })
+
+  test('PG 的 Index Scan 也被拒绝', () => {
+    const r = parseExplain('Index Scan using idx_user on orders  (cost=0.29..8.30 rows=1 width=4)')
+    assert.equal(r.ok, false)
+    if (!r.ok) assert.match(r.error, /PostgreSQL/)
+  })
+})

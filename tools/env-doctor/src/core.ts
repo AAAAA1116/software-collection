@@ -15,12 +15,16 @@ export interface RuleMatch {
   rule: Rule
   /** 命中的具体文本片段 */
   hits: string[]
+  /** SUPERSEDE-1：被哪些更具体的规则折叠了（仅 suppressed 列表里有值） */
+  suppressedBy?: string[]
 }
 
 export interface DiagnoseResult {
   ok: boolean
   /** 命中的规则，按严重度 + 命中数排序 */
   matches: RuleMatch[]
+  /** 被 supersedes 折叠的规则（不再静默消失，SUPERSEDE-1） */
+  suppressed?: RuleMatch[]
   /** 输入文本的基本信息 */
   input: {
     length: number
@@ -41,6 +45,14 @@ const SEVERITY_ORDER: Record<Severity, number> = {
  * - 多条可以同时命中（一个报错常常有多个症状）
  * - 但被 supersedes 的规则不重复展示（避免刷屏）
  * - 匹配不到 ≠ 结束：返回 ok:false + 建议，而不是瞎猜
+ *
+ * FALSEPOS-1（2026-12-18 深测反馈）：
+ * 之前是「裸正则全文命中」——一句正常英文就能触发阻塞级误诊
+ * （"Process was killed by the user" → oom、"the date ... is in the past" → ssl-time）。
+ * 现在每条规则可以带：
+ *   - excludes：命中任一负例 → 整条规则作废
+ *   - requires：命中 pattern 后，还必须命中其中至少一个「上下文」才算数
+ * 两者都是「收窄」而不是「删规则」——`Killed` 在真正的 OOM 语境里仍是真信号。
  */
 export function diagnose(raw: string): DiagnoseResult {
   const text = raw.trim()
@@ -56,39 +68,77 @@ export function diagnose(raw: string): DiagnoseResult {
   const matched: RuleMatch[] = []
 
   for (const rule of RULES) {
+    // 负例优先：命中任一 excludes → 这条规则直接不成立
+    if (rule.excludes && rule.excludes.length > 0) {
+      const excluded = rule.excludes.some((p) => safeTest(p, text))
+      if (excluded) continue
+    }
+
+    // 上下文要求：规则声明了 requires，就必须至少命中一个
+    if (rule.requires && rule.requires.length > 0) {
+      const contextOk = rule.requires.some((p) => safeTest(p, text))
+      if (!contextOk) continue
+    }
+
     const hits: string[] = []
     for (const pattern of rule.patterns) {
-      try {
-        const re = new RegExp(pattern, 'i')
-        const m = text.match(re)
-        if (m) hits.push(m[0].slice(0, 120))
-      } catch {
-        // 规则写错了不该让整个工具崩；忽略坏正则
-      }
+      const m = safeMatch(pattern, text)
+      if (m) hits.push(m.slice(0, 120))
     }
     if (hits.length > 0) {
       matched.push({ rule, hits: [...new Set(hits)] })
     }
   }
 
-  // 处理 supersedes：被更具体的规则覆盖的泛规则移除
-  const superseded = new Set<string>()
+  // 处理 supersedes：被更具体的规则覆盖的泛规则移除，
+  // 但不再「静默消失」——记到 suppressed 里（SUPERSEDE-1）。
+  const suppressedBy = new Map<string, string[]>()
   for (const m of matched) {
     for (const s of m.rule.supersedes ?? []) {
-      superseded.add(s)
+      const arr = suppressedBy.get(s) ?? []
+      arr.push(m.rule.id)
+      suppressedBy.set(s, arr)
     }
   }
-  const pruned = matched.filter((m) => !superseded.has(m.rule.id))
+  const pruned: RuleMatch[] = []
+  const suppressed: RuleMatch[] = []
+  for (const m of matched) {
+    if (suppressedBy.has(m.rule.id)) {
+      suppressed.push({ ...m, suppressedBy: suppressedBy.get(m.rule.id) })
+    } else {
+      pruned.push(m)
+    }
+  }
 
   // 排序：阻塞优先 → 命中数多的优先 → 规则 id（稳定）
-  pruned.sort((a, b) => {
+  const sorter = (a: RuleMatch, b: RuleMatch) => {
     const sa = SEVERITY_ORDER[a.rule.severity] - SEVERITY_ORDER[b.rule.severity]
     if (sa !== 0) return sa
     if (a.hits.length !== b.hits.length) return b.hits.length - a.hits.length
     return a.rule.id.localeCompare(b.rule.id)
-  })
+  }
+  pruned.sort(sorter)
+  suppressed.sort(sorter)
 
-  return { ok: true, matches: pruned, input }
+  return { ok: true, matches: pruned, suppressed, input }
+}
+
+/** 编译失败的正则不该让整个工具崩（规则写错是规则的问题） */
+function safeTest(pattern: string, text: string): boolean {
+  try {
+    return new RegExp(pattern, 'i').test(text)
+  } catch {
+    return false
+  }
+}
+
+function safeMatch(pattern: string, text: string): string | null {
+  try {
+    const m = text.match(new RegExp(pattern, 'i'))
+    return m ? m[0] : null
+  } catch {
+    return null
+  }
 }
 
 /* ---------- 2. 环境快照解析 ---------- */
@@ -239,30 +289,43 @@ export function buildSetupPlan(snapshot: Snapshot): SetupPlan {
     ],
   })
 
-  steps.push({
-    title: '本地启动',
-    commands: ['pnpm dev            # 门户 → http://localhost:5173', 'pnpm test:core      # 工具的核心单测'],
-  })
-
-  steps.push({
-    title: '构建与部署',
-    commands: [
-      'pnpm --filter @sc/hub build',
-      'pnpm -r --filter "./tools/*" build',
-      'node scripts/build-site.mjs',
-      '# 部署到服务器：scp -r site/* user@host:/var/www/... && bash deploy/deploy-site.sh',
-      '# 部署到 Cloudflare Pages：npx wrangler pages deploy site --project-name=...',
-    ],
-  })
-
   const checks = [
     'node -v   # 期望 v22+',
     'pnpm -v   # 期望 12+',
-    'pnpm check   # 交付物自检应全绿',
-    'pnpm test:core   # 单测应全绿',
+    'pnpm install   # 依赖装完无报错',
   ]
 
   return { steps, checks }
+}
+
+/**
+ * 项目专属步骤（SNAPSHOT-1）。
+ *
+ * 之前把本仓库的构建/部署流水线（@sc/hub、build-site.mjs、deploy-site.sh、
+ * wrangler）直接塞进「通用复现脚本」——那是这个仓库的私有流水线，
+ * 对别人的项目毫无意义，也很容易被误当成"环境复现"。
+ * 现在拆开：这张表只在用户填了仓库地址之后才展示。
+ */
+export function buildProjectPlan(repoUrl: string): SetupPlan {
+  const repo = repoUrl.trim() || '<你的仓库地址>'
+  return {
+    steps: [
+      {
+        title: '构建与部署（本仓库专属）',
+        commands: [
+          `cd ${repo}`,
+          'pnpm --filter @sc/hub build',
+          'pnpm -r --filter "./tools/*" build',
+          'node scripts/build-site.mjs',
+          '# 或：npx wrangler pages deploy site --project-name=软件集',
+        ],
+      },
+    ],
+    checks: [
+      'pnpm check        # 交付物自检应全绿',
+      'pnpm test:all     # 全部单测应全绿',
+    ],
+  }
 }
 
 /* ---------- 4. 导出 ---------- */
@@ -285,6 +348,10 @@ export function toMarkdown(result: DiagnoseResult): string {
   lines.push('')
   lines.push(`- 诊断时间：${new Date().toISOString()}`)
   lines.push(`- 输入长度：${result.input.length} 字符 / ${result.input.lines} 行`)
+  lines.push(`- 命中规则：${result.matches.length} 条`)
+  if ((result.suppressed ?? []).length > 0) {
+    lines.push(`- 被折叠：${(result.suppressed ?? []).length} 条（见文末「已折叠的规则」）`)
+  }
   lines.push('')
 
   if (result.matches.length === 0) {
@@ -295,7 +362,7 @@ export function toMarkdown(result: DiagnoseResult): string {
     lines.push('')
   } else {
     result.matches.forEach((m, i) => {
-      lines.push(`## ${i + 1}. ${m.rule.title}  \`[${m.rule.severity}]\``)
+      lines.push(`## ${i + 1}. ${m.rule.title}  \`[${m.rule.severity}]\`  \`${m.rule.id}\``)
       lines.push('')
       lines.push(`**命中片段**：\`${m.hits.join('` / `')}\``)
       lines.push('')
@@ -308,9 +375,11 @@ export function toMarkdown(result: DiagnoseResult): string {
       m.rule.fixes.forEach((f) => lines.push(`- ${f}`))
       lines.push('')
       if (m.rule.verify) {
+        // REPORT-1：verify 是中文散文 + 行内代码，不是可执行 shell。
+        // 之前用 ```bash 围栏，复制出来直接跑会报语法错误 → 改 ```text。
         lines.push('**怎么确认修好了**')
         lines.push('')
-        lines.push(`\`\`\`bash\n${m.rule.verify}\n\`\`\``)
+        lines.push(`\`\`\`text\n${m.rule.verify}\n\`\`\``)
         lines.push('')
       }
       if (m.rule.note) {
@@ -318,6 +387,19 @@ export function toMarkdown(result: DiagnoseResult): string {
         lines.push('')
       }
     })
+  }
+
+  // SUPERSEDE-1：被折叠的规则不再静默消失，报告里列出
+  const suppressed = result.suppressed ?? []
+  if (suppressed.length > 0) {
+    lines.push('## 已折叠的规则（被更具体的规则覆盖）')
+    lines.push('')
+    for (const s of suppressed) {
+      lines.push(
+        `- \`${s.rule.id}\`（${s.rule.title}）← 被 ${(s.suppressedBy ?? []).map((x) => `\`${x}\``).join('、')} 折叠`,
+      )
+    }
+    lines.push('')
   }
 
   return lines.join('\n')

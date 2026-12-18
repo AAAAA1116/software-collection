@@ -20,6 +20,9 @@ import {
   startOfDay,
   toCsv,
   toIcs,
+  findDuplicate,
+  importCsv,
+  importJson,
   type DdlItem,
 } from './core.ts'
 
@@ -387,8 +390,42 @@ describe('紧急度计算', () => {
     assert.equal(getUrgency(startOfDay(NOW) - 86_400_000, NOW), 'overdue')
   })
 
-  test('今天', () => {
+  test('今天（还没到时刻）', () => {
     assert.equal(getUrgency(NOW + 3_600_000, NOW), 'today')
+  })
+
+  test('DDL-3：今天但已过时刻 → today-past（不再混进"今天"组）', () => {
+    // NOW = 2026-12-17 14:30；今天 10:00 已过
+    const todayPast = new Date(2026, 11, 17, 10, 0, 0).getTime()
+    assert.equal(getUrgency(todayPast, NOW), 'today-past')
+  })
+
+  test('DDL-3：今天恰好等于 now（不是过去）→ today', () => {
+    assert.equal(getUrgency(NOW, NOW), 'today')
+  })
+
+  test('DDL-3：昨天 23:59 → overdue（跨天）', () => {
+    const lastNight = new Date(2026, 11, 16, 23, 59, 0).getTime()
+    assert.equal(getUrgency(lastNight, NOW), 'overdue')
+  })
+
+  test('DDL-3：today-past 排在 today 之前（更紧急）', () => {
+    const past = new Date(2026, 11, 17, 10, 0, 0).getTime()
+    const future = new Date(2026, 11, 17, 23, 0, 0).getTime()
+    const base = {
+      course: '课',
+      title: '任务',
+      source: 'note' as const,
+      weight: 2 as const,
+      done: false,
+      createdAt: NOW,
+    }
+    const items = [
+      { ...base, id: 'future', dueAt: future },
+      { ...base, id: 'past', dueAt: past },
+    ]
+    const sorted = sortItems(items, NOW)
+    assert.equal(sorted[0]!.id, 'past', '今天已过时刻的应排在今天未到时刻之前')
   })
 
   test('3 天内', () => {
@@ -490,5 +527,144 @@ describe('导出', () => {
   test('ICS 跳过已完成', () => {
     const ics = toIcs([{ ...sample[0]!, done: true }])
     assert.doesNotMatch(ics, /BEGIN:VEVENT/)
+  })
+})
+
+/* ============================================================
+   以下整组是【整站体检报告】补的回归测试（DDL-4/5/6 + 导入）
+   ============================================================ */
+
+describe('DDL-4 CSV 公式注入', () => {
+  const mkItem = (course: string, title: string): DdlItem => ({
+    id: 'x',
+    course,
+    title,
+    dueAt: NOW,
+    source: 'note',
+    weight: 2,
+    done: false,
+    createdAt: NOW,
+  })
+
+  test('以 = 开头的字段前置单引号', () => {
+    const csv = toCsv([mkItem('=1+1', '普通任务')])
+    assert.ok(csv.includes("'=1+1"), `期望单引号前缀，实际：${csv}`)
+  })
+
+  test('以 + - @ 开头同样前置单引号', () => {
+    for (const prefix of ['+', '-', '@']) {
+      const csv = toCsv([mkItem('普通', `${prefix}1+1`)])
+      assert.ok(csv.includes(`'${prefix}1+1`), `前缀 ${prefix} 应被转义`)
+    }
+  })
+
+  test('普通内容不加单引号', () => {
+    const csv = toCsv([mkItem('高数', '作业3')])
+    assert.ok(csv.includes('高数,作业3'))
+    assert.ok(!csv.includes("'高数"))
+  })
+})
+
+describe('DDL-5 ICS 行宽（RFC 5545 要求 ≤ 75 octet）', () => {
+  const longItem: DdlItem = {
+    id: 'long',
+    course: '数据结构',
+    title: '非常长的任务标题'.repeat(15),
+    dueAt: NOW,
+    source: 'note',
+    weight: 2,
+    done: false,
+    createdAt: NOW,
+  }
+
+  test('导出的每一行都不超过 75 个字符（纯 ASCII 检查足够近似）', () => {
+    const ics = toIcs([longItem])
+    const lines = ics.split('\r\n')
+    const tooLong = lines.filter((l) => l.length > 75)
+    assert.equal(tooLong.length, 0, `有 ${tooLong.length} 行超过 75 字符，最长 ${Math.max(...lines.map((l) => l.length))}`)
+  })
+
+  test('长行被折行（续行以空格开头）', () => {
+    const ics = toIcs([longItem])
+    assert.match(ics, /\r\n /, '应有以空格开头的续行')
+  })
+})
+
+describe('DDL-6 重复检测', () => {
+  const base: DdlItem = {
+    id: 'a',
+    course: '高数',
+    title: '作业3',
+    dueAt: NOW,
+    source: 'note',
+    weight: 2,
+    done: false,
+    createdAt: NOW,
+  }
+
+  test('课程+任务+截止时间全同 → 判重', () => {
+    assert.ok(findDuplicate([base], { course: '高数', title: '作业3', dueAt: NOW }))
+  })
+
+  test('截止时间不同 → 不算重复', () => {
+    assert.equal(findDuplicate([base], { course: '高数', title: '作业3', dueAt: NOW + 1000 }), null)
+  })
+
+  test('任务名不同 → 不算重复', () => {
+    assert.equal(findDuplicate([base], { course: '高数', title: '作业4', dueAt: NOW }), null)
+  })
+})
+
+describe('DDL-2 导入（CSV / JSON 回灌）', () => {
+  test('JSON 导入自己的导出格式', () => {
+    const items: DdlItem[] = [{
+      id: 'j1', course: '高数', title: '作业', dueAt: NOW,
+      source: 'wechat', weight: 3, done: false, createdAt: NOW,
+    }]
+    const raw = JSON.stringify({ items, exportedAt: new Date().toISOString() })
+    const res = importJson(raw)
+    assert.equal(res.error, undefined)
+    assert.equal(res.items.length, 1)
+    assert.equal(res.items[0]!.course, '高数')
+    assert.equal(res.items[0]!.weight, 3)
+  })
+
+  test('JSON 裸数组也能导入', () => {
+    const raw = JSON.stringify([{ course: 'a', title: 'b', dueAt: NOW }])
+    const res = importJson(raw)
+    assert.equal(res.items.length, 1)
+  })
+
+  test('坏 JSON 给出错误', () => {
+    const res = importJson('{ not json')
+    assert.ok(res.error)
+  })
+
+  test('CSV 导入自己导出的格式', () => {
+    const csv = toCsv([{
+      id: 'x', course: '高数', title: '作业3', dueAt: NOW,
+      source: 'note', weight: 2, done: false, createdAt: NOW,
+    }])
+    const res = importCsv(csv)
+    assert.equal(res.error, undefined)
+    assert.equal(res.items.length, 1)
+    assert.equal(res.items[0]!.course, '高数')
+    assert.equal(res.items[0]!.title, '作业3')
+    assert.equal(res.items[0]!.dueAt, new Date(2026, 11, 17, 14, 30).getTime())
+  })
+
+  test('CSV 带 BOM 也能导入', () => {
+    const csv = toCsv([{
+      id: 'x', course: 'a', title: 'b', dueAt: NOW,
+      source: 'note', weight: 2, done: false, createdAt: NOW,
+    }])
+    assert.equal(csv.charCodeAt(0), 0xfeff)
+    const res = importCsv(csv)
+    assert.equal(res.items.length, 1)
+  })
+
+  test('CSV 缺列时报错', () => {
+    const res = importCsv('a,b,c\n1,2,3')
+    assert.ok(res.error)
   })
 })

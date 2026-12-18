@@ -45,16 +45,31 @@ export interface PlanNode {
   usingTemporaryTable: boolean
   /** 该节点代价（read_cost / prefix_cost） */
   cost?: number
+  /** EXPLAIN ANALYZE 的实测值（actual time=A..B rows=R loops=L） */
+  actual?: {
+    /** 实际返回行数 */
+    rows: number
+    /** 循环次数 */
+    loops: number
+    /** 首行耗时 ms */
+    firstMs: number
+    /** 末行耗时 ms */
+    lastMs: number
+  }
+  /** 累积扫描行数（JOIN 时 = 父累积 × rows × filtered/100；见 SQL-3） */
+  totalRows?: number
   children: PlanNode[]
 }
 
 export interface ExplainMeta {
-  format: 'json' | 'table'
+  format: 'json' | 'table' | 'tree'
   queryCost?: number
   selectId?: number
   selectType?: string
   /** 解析时跳过的行数 / 警告 */
   warnings: string[]
+  /** 是否为 EXPLAIN ANALYZE（带实际耗时） */
+  analyzed?: boolean
 }
 
 export interface ParseSuccess {

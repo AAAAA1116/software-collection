@@ -127,6 +127,56 @@ try {
   check('没有字面反引号残留', !checkedBody.includes('`'))
   check('页面有 <h1> 一级标题', (await page.locator('h1').count()) >= 1)
 
+  /* ---------- 5c. 整站体检 P0 回归（FALSEPOS-1 / SUPERSEDE-1 / RULES-1 / SNAPSHOT-1） ---------- */
+  await page.getByRole('button', { name: '报错诊断' }).click()
+  await page.waitForTimeout(300)
+
+  // FALSEPOS-1：正常英文不应被误诊
+  await page.locator('#err-input').fill('Process was killed by the user after review.')
+  await page.getByRole('button', { name: '开始诊断' }).click()
+  await page.waitForTimeout(600)
+  const noFpBody = await page.locator('body').innerText()
+  check('FALSEPOS-1：正常英文不再误诊为 OOM', noFpBody.includes('没匹配到已知规则'))
+
+  // SUPERSEDE-1：被折叠的规则有提示、可展开
+  await page.locator('#err-input').fill("Cannot find package 'pino-pretty'")
+  await page.getByRole('button', { name: '开始诊断' }).click()
+  await page.waitForTimeout(600)
+  const supBody = await page.locator('body').innerText()
+  check('SUPERSEDE-1：显示「被折叠」提示', supBody.includes('被更具体的规则折叠'))
+  const expandSup = page.getByRole('button', { name: '展开' }).first()
+  if ((await expandSup.count()) > 0) {
+    await expandSup.click()
+    await page.waitForTimeout(300)
+    check('SUPERSEDE-1：展开后能看到被折叠的规则', (await page.locator('body').innerText()).includes('module-not-found'))
+  } else {
+    check('SUPERSEDE-1：有展开按钮', false)
+  }
+
+  // RULES-1：规则库搜索能搜到错误码
+  await page.getByRole('button', { name: /规则库/ }).click()
+  await page.waitForTimeout(300)
+  await page.locator('input[placeholder="搜索规则…"]').fill('EADDRINUSE')
+  await page.waitForTimeout(400)
+  check('RULES-1：搜 EADDRINUSE 能命中', (await page.locator('body').innerText()).includes('端口被占用'))
+
+  // SNAPSHOT-1：通用复现脚本不含私有流水线；填仓库地址后才出现项目专属
+  await page.getByRole('button', { name: '环境快照' }).click()
+  await page.waitForTimeout(300)
+  await page.locator('#snap-input').fill('node=v22.11.0\npnpm=12.3.4\ngit=git version 2.52.0')
+  await page.getByRole('button', { name: '分析' }).click()
+  await page.waitForTimeout(600)
+  const snapBody = await page.locator('body').innerText()
+  check('SNAPSHOT-1：通用脚本不含 @sc/hub', !snapBody.includes('@sc/hub'))
+  check('SNAPSHOT-1：通用脚本不含 wrangler', !snapBody.includes('wrangler'))
+  const repoInput = page.locator('#repo-url')
+  check('SNAPSHOT-1：有仓库地址输入框', (await repoInput.count()) > 0)
+  if ((await repoInput.count()) > 0) {
+    await repoInput.fill('https://github.com/me/repo')
+    await page.waitForTimeout(300)
+    check('SNAPSHOT-1：填地址后出现项目专属步骤', (await page.locator('body').innerText()).includes('本仓库专属'))
+  }
+
   /* ---------- 6. 移动端 ---------- */
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)

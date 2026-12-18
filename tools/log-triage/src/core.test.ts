@@ -13,8 +13,10 @@ import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   parseTimestamp,
+  parseTimestampInfo,
   parseLevel,
   normalizeLine,
+  displayPattern,
   triage,
   formatTs,
   toMarkdown,
@@ -136,10 +138,13 @@ describe('归一化', () => {
     assert.ok(s.includes('"connection refused"'))
   })
 
-  test('超长模式被截断', () => {
+  test('MERGE-1：归一化不截断（截断只发生在展示层）', () => {
     const long = 'x'.repeat(500)
     const s = normalizeLine(long)
-    assert.ok(s.length <= 241, `长度 ${s.length}`)
+    // 聚类 key 必须是完整模式：截断会让不同日志合并成同一模式
+    assert.equal(s.length, 500, `归一化不应截断，实际长度 ${s.length}`)
+    // 展示层才截断
+    assert.ok(displayPattern(s).length <= 241)
   })
 })
 
@@ -292,3 +297,196 @@ describe('输出格式', () => {
     assert.match(md, /模式排行/)
   })
 })
+
+
+
+/* ============================================================
+   以下整组是【整站体检报告 / log-triage 工作单】补的回归测试
+   TZ-1 / TRUNC-1 / MERGE-1 / MULTI-1 / FMT-1 / LVL-1
+   ============================================================ */
+
+describe('TZ-1 时区偏移解析', () => {
+  test('+08:00 与 Z 混排：时间轴对齐到绝对时刻（跨度 2 秒而不是 8 小时）', () => {
+    const logs = `2026-12-18T10:00:01+08:00 ERROR a
+2026-12-18T02:00:02Z ERROR b
+2026-12-18T10:00:03.123+08:00 ERROR c`
+    const r = triage(logs)
+    assert.equal(r.timedLines, 3)
+    assert.ok(r.firstTs !== null && r.lastTs !== null)
+    const spanSec = (r.lastTs! - r.firstTs!) / 1000
+    assert.ok(spanSec > 1.9 && spanSec < 2.2, `跨度应约 2 秒，实际 ${spanSec}`)
+  })
+
+  test('识别出多种时区标记', () => {
+    const logs = `2026-12-18T10:00:01+08:00 a
+2026-12-18T02:00:02Z b`
+    const r = triage(logs)
+    assert.ok((r.tzOffsets ?? []).length >= 2)
+  })
+
+  test('带 Z 的时间解析成 UTC 绝对时刻', () => {
+    const t = parseTimestamp('2026-12-18T02:00:02Z ERROR x')
+    assert.equal(t, Date.UTC(2026, 11, 18, 2, 0, 2))
+  })
+
+  test('带 +08:00 的时间解析成 UTC 绝对时刻（减 8 小时）', () => {
+    const t = parseTimestamp('2026-12-18T10:00:01+08:00 ERROR x')
+    assert.equal(t, Date.UTC(2026, 11, 18, 2, 0, 1))
+  })
+})
+
+describe('TRUNC-1 截断提示', () => {
+  test('超 5 万行：返回 truncated 结构与正确数字', () => {
+    const lines = Array.from({ length: 60000 }, (_, i) => `2026-12-18T10:00:00 INFO line ${i}`)
+    const r = triage(lines.join('\n'))
+    assert.ok(r.truncated, '应返回 truncated')
+    assert.equal(r.truncated!.limit, 50000)
+    assert.equal(r.truncated!.analysedLines, 50000)
+    assert.equal(r.truncated!.droppedLines, 10000)
+  })
+
+  test('未超限时 truncated 为 null', () => {
+    const r = triage('2026-12-18T10:00:00 INFO a')
+    assert.equal(r.truncated, null)
+  })
+
+  test('tail:true 分析最后 N 行', () => {
+    const lines = Array.from({ length: 10 }, (_, i) => `2026-12-18T10:00:0${i} INFO line${i}`)
+    const r = triage(lines.join('\n'), { maxLines: 3, tail: true })
+    assert.equal(r.truncated!.analysedLines, 3)
+    // 最后三行是 line7/8/9
+    assert.ok(r.groups.some((g) => g.pattern.includes('line9')))
+  })
+
+  test('报告里写出截断信息', () => {
+    const lines = Array.from({ length: 100 }, (_, i) => `2026-12-18T10:00:00 INFO line ${i}`)
+    const r = triage(lines.join('\n'), { maxLines: 10 })
+    const md = toMarkdown(r)
+    assert.match(md, /截断/)
+  })
+})
+
+describe('MERGE-1 长模式不合并', () => {
+  test('两条 320 字符仅尾部不同 → 2 个模式', () => {
+    const pad = 'x'.repeat(300)
+    const logs = `2026-12-18T10:00:01 INFO ${pad} TAIL_ONE
+2026-12-18T10:00:02 INFO ${pad} TAIL_TWO`
+    const r = triage(logs)
+    assert.equal(r.groups.length, 2)
+  })
+
+  test('展示层被截断但 key 保留完整', () => {
+    const pad = 'x'.repeat(300)
+    const r = triage(`2026-12-18T10:00:01 INFO ${pad} END`)
+    assert.ok(r.groups[0]!.pattern.length <= 241, '展示用模式应被截断')
+    assert.ok((r.groups[0]!.fullPattern ?? '').length > 300, '完整模式应保留')
+  })
+})
+
+describe('MULTI-1 多行记录装配', () => {
+  test('Java 异常栈合并成 1 条记录', () => {
+    const java = `2026-12-18T10:00:01 ERROR Failed to process request
+java.lang.NullPointerException: x is null
+    at com.example.Foo.bar(Foo.java:10)
+    at com.example.Main.main(Main.java:5)`
+    const r = triage(java)
+    assert.equal(r.groups.length, 1, `模式数应 1，实际 ${r.groups.length}`)
+    assert.equal(r.groups[0]!.level, 'error')
+  })
+
+  test('Python traceback 合并成 1 条记录', () => {
+    const py = `2026-12-18T10:00:01 ERROR Request failed
+Traceback (most recent call last):
+  File "app.py", line 10, in <module>
+    raise ValueError("bad")
+ValueError: bad`
+    const r = triage(py)
+    assert.equal(r.groups.length, 1, `模式数应 1，实际 ${r.groups.length}`)
+  })
+
+  test('没有时间戳的独立日志不会被合并', () => {
+    const r = triage('ERROR a\nERROR a\nINFO b')
+    assert.equal(r.groups.length, 2)
+  })
+
+  test('recordCount 反映记录数', () => {
+    const r = triage('2026-12-18T10:00:01 ERROR boom\n    at x.Y.z(Y.java:1)\n2026-12-18T10:00:02 INFO ok')
+    assert.equal(r.recordCount, 2)
+  })
+})
+
+describe('FMT-1 时间格式覆盖', () => {
+  const NOW = new Date(2026, 11, 18, 12, 0, 0).getTime()
+
+  test('RFC3164 syslog（无年份）能解析', () => {
+    const t = parseTimestamp('Dec 18 10:00:01 web01 nginx[3312]: upstream timed out', NOW)
+    assert.ok(t !== null)
+    const d = new Date(t!)
+    assert.equal(d.getMonth(), 11)
+    assert.equal(d.getDate(), 18)
+    assert.equal(d.getHours(), 10)
+  })
+
+  test('epoch 秒能解析', () => {
+    const t = parseTimestamp('1702872001 ERROR timeout', NOW)
+    assert.ok(t !== null)
+    assert.equal(t, 1702872001 * 1000)
+  })
+
+  test('epoch 毫秒能解析', () => {
+    const t = parseTimestamp('1702872001000 ERROR timeout', NOW)
+    assert.equal(t, 1702872001000)
+  })
+
+  test('纯时间（无日期）能解析且标记 hasDate=false', () => {
+    const info = parseTimestampInfo('10:00:01 ERROR x', NOW)
+    assert.ok(info !== null)
+    assert.equal(info!.hasDate, false)
+  })
+
+  test('glog 格式能解析', () => {
+    const t = parseTimestamp('I1218 10:00:01.123456 something', NOW)
+    assert.ok(t !== null)
+    assert.equal(new Date(t!).getMonth(), 11)
+  })
+
+  test('完整 syslog 日志能聚类（3 行同一模式）', () => {
+    const logs = `Dec 18 10:00:01 web01 nginx[3312]: upstream timed out
+Dec 18 10:00:02 web01 nginx[3312]: upstream timed out
+Dec 18 10:00:03 web01 nginx[3312]: upstream timed out`
+    const r = triage(logs, { now: NOW })
+    assert.equal(r.timedLines, 3)
+    assert.equal(r.groups.length, 1)
+  })
+})
+
+describe('LVL-1 级别识别增强', () => {
+  test('HTTP 500 → error', () => {
+    assert.equal(parseLevel('GET /api/foo 500 1234ms'), 'error')
+  })
+
+  test('HTTP 404 → warn', () => {
+    assert.equal(parseLevel('GET /api/foo 404 12ms'), 'warn')
+  })
+
+  test('syslog 优先级 <3> → error', () => {
+    assert.equal(parseLevel('<3>Dec 18 10:00:01 x'), 'error')
+  })
+
+  test('panic → error', () => {
+    assert.equal(parseLevel('panic: runtime error'), 'error')
+  })
+
+  test('中文「错误」→ error', () => {
+    assert.equal(parseLevel('数据加载错误'), 'error')
+  })
+
+  test('0 errors 反例不应判为 error', () => {
+    assert.equal(parseLevel('0 errors found'), 'unknown')
+  })
+
+  test('no failures 反例', () => {
+    assert.equal(parseLevel('no failures detected'), 'unknown')
+  })
+})
+
