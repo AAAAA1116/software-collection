@@ -22,8 +22,10 @@
     "verify:ddl": "node scripts/verify-ddl-fixes.mjs",
     "test:env-doctor": "node --test --experimental-strip-types tools/env-doctor/src/core.test.ts",
     "e2e:env-doctor": "node scripts/e2e-env-doctor.mjs",
-    "test:all": "pnpm test:core && pnpm test:env-doctor",
-    "audit:rules": "node --experimental-strip-types scripts/audit-rules.mjs"
+    "audit:rules": "node --experimental-strip-types scripts/audit-rules.mjs",
+    "test:sql-lens": "node --test --experimental-strip-types tools/sql-explain-lens/src/core.test.ts",
+    "e2e:sql-lens": "node scripts/e2e-sql-lens.mjs",
+    "test:all": "pnpm test:core && pnpm test:env-doctor && pnpm test:sql-lens"
   },
   "devDependencies": {
     "playwright": "^1.66.0",

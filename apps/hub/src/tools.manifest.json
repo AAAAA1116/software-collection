@@ -12,7 +12,7 @@
       "base": "http://180.76.227.104"
     }
   ],
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-18",
   "tools": [
     {
       "slug": "ddl-board",
@@ -46,24 +46,32 @@
       "source": "https://github.com/TODO/software_collection/tree/main/tools/env-doctor",
       "pain": "换台机器/重装系统，环境怎么配的想不起来；报错了搜半天也不知道到底哪里错了。",
       "hours": 2.2,
-      "stack": ["Vite", "React", "规则引擎"],
-      "tags": ["开发辅助", "排错"]
+      "stack": [
+        "Vite",
+        "React",
+        "规则引擎"
+      ],
+      "tags": [
+        "开发辅助",
+        "排错"
+      ]
     },
     {
       "slug": "sql-explain-lens",
       "name": "EXPLAIN 透镜",
       "summary": "粘贴 SQL 和执行计划，用图讲清楚它到底走没走索引、慢在哪一步。",
-      "status": "planned",
+      "status": "live",
       "featured": true,
       "flagship": true,
-      "url": "",
-      "source": "",
+      "url": "/tools/sql-explain-lens/",
+      "source": "https://github.com/TODO/software_collection/tree/main/tools/sql-explain-lens",
       "pain": "EXPLAIN 的输出是一坨表格，看不出问题出在哪个节点。",
-      "hours": 0,
+      "hours": 2.5,
       "stack": [
         "Vite",
         "React",
-        "SQL 解析"
+        "手写解析器",
+        "规则引擎"
       ],
       "tags": [
         "开发辅助",
