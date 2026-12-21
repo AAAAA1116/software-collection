@@ -307,7 +307,7 @@ app.get('/health', async () => ({
   service: 'api-mock-studio',
   uptimeSec: Math.round((Date.now() - startedAt) / 1000),
   routes: routes.length,
-  version: process.env.APP_VERSION ?? '0.2.0',
+  version: process.env.APP_VERSION ?? '0.2.1',
 }))
 
 /* ============================================================

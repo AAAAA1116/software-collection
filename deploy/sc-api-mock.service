@@ -9,7 +9,7 @@ Environment=NODE_ENV=production
 Environment=PORT=8114
 Environment=DATA_DIR=/var/lib/api-mock-studio
 Environment=LOG_LEVEL=info
-Environment=APP_VERSION=0.2.0
+Environment=APP_VERSION=0.2.1
 ExecStart=/usr/local/bin/node --max-old-space-size=256 server/index.js
 Restart=always
 RestartSec=5
