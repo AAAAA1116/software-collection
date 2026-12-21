@@ -490,3 +490,78 @@ describe('LVL-1 级别识别增强', () => {
   })
 })
 
+describe('真实反馈：组合 access log 的状态码判定', () => {
+  // 2026-12-19 第 1 次真实使用（自己的服务器 nginx access log，441 行）抓到两个问题：
+  // ① 旧兜底 `\s(4\d\d)\b` 不区分状态码和**响应字节数**——`" 201 402` 的 402 是字节，
+  //    会被当成 4xx 判 warn（本批样本字节恰好都是 1xx/6xx/10xx，侥幸没炸，但迟早会）；
+  // ② 正常 200/301/304 行从没被识别过 → 全进 unknown（真实日志里 282 个）。
+  // 另外迭代修复时还暴露 ③：URL 里的 info/error 单词会劫持裸关键字规则
+  //    （`GET /info.php" 404` 被判 info）→ 组合状态码必须排在裸关键字之前。
+  const line = (status: string, bytes: string) =>
+    `200.82.212.12 - - [19/Dec/2026:00:01:15 +0800] "POST /tools/api-mock-studio/api/routes HTTP/1.1" ${status} ${bytes} "-" "node"`
+
+  test('201 后跟 402（字节数）→ info，不是 warn', () => {
+    assert.equal(parseLevel(line('201', '402')), 'info')
+  })
+
+  test('200 → info（不再是 unknown）', () => {
+    assert.equal(parseLevel(line('200', '689')), 'info')
+  })
+
+  test('304 后跟 0 字节 → info', () => {
+    assert.equal(parseLevel(line('304', '0')), 'info')
+  })
+
+  test('真 404 → warn', () => {
+    assert.equal(parseLevel(line('404', '1027')), 'warn')
+  })
+
+  test('真 502 → error', () => {
+    assert.equal(parseLevel(line('502', '552')), 'error')
+  })
+
+  test('显式 level 字段优先于组合状态码', () => {
+    assert.equal(
+      parseLevel('{"level":"error","ts":"..."} 10.0.0.1 - - [19/Dec/2026:00:01:15 +0800] "GET / HTTP/1.1" 200 689'),
+      'error',
+    )
+  })
+
+  test('不带 HTTP/x.x 的行仍走通用兜底（不受影响）', () => {
+    assert.equal(parseLevel('GET /api/foo 404 12ms'), 'warn')
+    assert.equal(parseLevel('status=503 upstream'), 'error')
+  })
+
+  test('URL 含 info 的 404 → warn（状态码优先于 URL 关键词）', () => {
+    assert.equal(
+      parseLevel('129.213.151.234 - - [19/Dec/2026:08:15:53 +0800] "GET /info.php HTTP/1.1" 404 689 "-" "Mozilla/5.0 (compatible; research-scan/1.0)"'),
+      'warn',
+    )
+  })
+
+  test('URL 含 error 的 200 → info', () => {
+    assert.equal(
+      parseLevel('1.2.3.4 - - [19/Dec/2026:15:04:54 +0800] "GET /error-report HTTP/1.1" 200 812 "-" "curl"'),
+      'info',
+    )
+  })
+
+  test('nginx error log 的 [error] 不被组合规则劫持', () => {
+    assert.equal(
+      parseLevel('2026/12/19 10:00:01 [error] 123#0: *1 open() failed, client: 1.2.3.4, request: "GET /x HTTP/1.1", host: "example.com"'),
+      'error',
+    )
+  })
+
+  test('真实 access log 样本：正常状态码不产生 warn 大头', () => {
+    const raw = [
+      line('201', '402'), line('201', '402'), line('200', '689'),
+      line('304', '0'), line('404', '1027'),
+    ].join('\n')
+    const r = triage(raw)
+    assert.equal(r.levelCounts.warn, 1)
+    assert.equal(r.levelCounts.info, 4)
+    assert.equal(r.levelCounts.error, 0)
+  })
+})
+

@@ -359,6 +359,21 @@ export function parseLevel(line: string): Level {
     return 'debug'
   }
 
+  // 2b) 组合日志格式（nginx/apache）：`"METHOD /p HTTP/x.x" STATUS BYTES`。
+  //     优先级放在裸关键字**之前**：access log 的 URL 是用户可控数据，
+  //     `GET /info.php …" 404` 的 "info" 不能当级别词，`"GET /error-report" 200`
+  //     的 "error" 也不能。引号后第一个三位数才是状态码；
+  //     后面的数字是**字节数**，不能当状态码（真实反馈 2026-12-19）。
+  if (/\bHTTP\/[0-9.]+/i.test(cleaned)) {
+    const quotedTail = cleaned.match(/"\s+(\d{3})(?=\s|$)/)
+    if (quotedTail) {
+      const code = Number(quotedTail[1])
+      if (code >= 500) return 'error'
+      if (code >= 400) return 'warn'
+      if (code >= 100) return 'info' // 1xx–3xx = 正常访问，不是异常
+    }
+  }
+
   // 3) 括号/方括号级别（log4j / python / logrus）
   const bracketed = cleaned.match(/[\[(](TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|ERR|FATAL|CRIT|CRITICAL|SEVERE|PANIC|ALERT)[\])]/i)
   if (bracketed) {
@@ -380,7 +395,8 @@ export function parseLevel(line: string): Level {
   if (/(告警|警告)/.test(cleaned)) return 'warn'
   if (/(信息|调试)/.test(cleaned)) return 'info'
 
-  // 5) HTTP 状态码（最后兜底）
+  // 5) 通用兜底：status=NNN / 裸 4xx/5xx 数字。
+  //    （组合 access log 已在 2b 处理完，这里只剩简写行和非 HTTP 日志）
   const httpStatus = cleaned.match(/(?:\bstatus[=:\s]+|\s)([45]\d{2})\b(?:\s|$)/i)
   if (httpStatus) {
     return httpStatus[1]!.startsWith('5') ? 'error' : 'warn'
