@@ -2,6 +2,28 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.1.2] - 2026-12-18
+
+**整站体检 P0 修复**（提交 `95dce47`，工时并入 `docs/耗时台账.md`「全站 v1.1」行）。
+> 本条目为 2026-12-19 补记，原因同 ddl-board 0.1.2。
+
+### Added
+
+- **MySQL 8 树格式解析**（`EXPLAIN FORMAT=TREE` / `EXPLAIN ANALYZE`）：
+  之前只认 JSON 和传统表格，树格式输入整段解析失败
+- 不支持的输入现在给出明确引导：「本工具目前只支持 MySQL / MariaDB 的 EXPLAIN
+  （FORMAT=JSON、传统表格或 FORMAT=TREE）」，不再输出半截结果
+
+### Fixed
+
+- **actual rows 语义**：MySQL 的 actual rows 是「每次循环」的均值而非总数，
+  按 loops 换算，避免 ANALYZE 输入下的行数误报
+
+### Technical
+
+- 单测（core + ui）53 → **63**（树格式、loops 换算、诊断规则扩充）
+- 端到端 35 → **38 项**（`scripts/e2e-sql-lens.mjs`）
+
 ## [0.1.1] - 2026-12-18
 
 **深度测试反馈修复**（约 10 个用例，由外部深测 + DOM 检查发现）。
