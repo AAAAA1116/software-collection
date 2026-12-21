@@ -89,6 +89,22 @@ export function ToolCard({ tool }: ToolCardProps) {
         痛点：{tool.pain}
       </p>
 
+      {/* 归档原因 —— Lab 页的核心信息：为什么停，比停了什么更重要 */}
+      {tool.status === 'archived' && tool.archiveReason && (
+        <p
+          style={{
+            fontSize: 'var(--sc-text-xs)',
+            color: 'var(--sc-ink-500)',
+            background: 'var(--sc-ink-100)',
+            borderRadius: 'var(--sc-radius-sm)',
+            padding: '6px 10px',
+          }}
+        >
+          <strong>为什么停：</strong>
+          {tool.archiveReason}
+        </p>
+      )}
+
       <div className="sc-row sc-wrap" style={{ gap: 'var(--sc-space-2)' }}>
         {tool.hours > 0 && (
           <span className="sc-badge" title="真实开发耗时（来自耗时台账）">

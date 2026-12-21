@@ -1,7 +1,7 @@
 {
   "$comment": "门户数据源。每个工具上线后必须在这里登记，否则门户不显示。字段说明见 docs/登记规则.md",
   "owner": "个人软件集",
-  "repo": "",
+  "repo": "https://github.com/AAAAA1116/software-collection",
   "sites": [
     {
       "name": "CF Pages",
@@ -185,6 +185,25 @@
         "运维",
         "监控"
       ]
+    },
+    {
+      "slug": "oi-input-gen",
+      "name": "算法造数对拍",
+      "summary": "生成随机测试数据 + 跑暴力程序对拍，找正解的反例。",
+      "status": "archived",
+      "featured": false,
+      "flagship": false,
+      "url": "",
+      "source": "",
+      "pain": "（候选痛点）竞赛造测试数据、对拍暴力程序全靠手写脚本。",
+      "hours": 0,
+      "stack": [
+        "未开发"
+      ],
+      "tags": [
+        "选题淘汰"
+      ],
+      "archiveReason": "没写一行代码就砍了：需求池里它 40 分，但评分是 AI 打的——我算法课一节没上，从没写过对拍脚本。制度补了规矩：分数只是入场券，开工前本人必须能复述痛点。"
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LiveStatus } from '@sc/ui'
 import type { Manifest, Tool } from './types'
 import { MAX_FEATURED } from './types'
@@ -9,12 +9,36 @@ type Filter = 'all' | 'live' | 'flagship'
 
 const data = manifest as Manifest
 
+/**
+ * 视图路由用 hash（#/lab）而不是 History API。
+ * 原因：门户挂在静态站上，/lab 这种真路径刷新即 404——
+ * 要么 nginx/CF 两边都加 rewrite（双端配置漂移 = 事故面），
+ * 要么 hash 零配置双端天然可用。MVP 选后者。
+ */
+function readView(): 'featured' | 'lab' {
+  return window.location.hash.replace(/^#\/?/, '').toLowerCase() === 'lab' ? 'lab' : 'featured'
+}
+
 export function App() {
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
-  const [showLab, setShowLab] = useState(false)
+  const [view, setView] = useState<'featured' | 'lab'>(readView)
+  const showLab = view === 'lab'
   /** X-1：屏幕阅读器播报（筛选结果变化时） */
   const [announce, setAnnounce] = useState('')
+
+  // 支持浏览器前进/后退切换视图
+  useEffect(() => {
+    const onHash = () => setView(readView())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  const gotoView = useCallback((next: 'featured' | 'lab') => {
+    window.location.hash = next === 'lab' ? '/lab' : '/'
+    // hash 相同不触发 hashchange，兜底直接 setState
+    setView(next)
+  }, [])
 
   const { featured, lab, stats } = useMemo(() => {
     const all = data.tools.filter((t) => t.status !== 'archived')
@@ -142,23 +166,47 @@ export function App() {
             <Stat label="在线可用" value={`${stats.live}`} suffix={`/ ${stats.total}`} />
             <Stat label="旗舰项目" value={`${stats.flagship}`} />
             <Stat label="累计开发" value={`${stats.hours}`} suffix="小时" />
+            <a
+              href="#/lab"
+              className="sc-muted"
+              style={{ fontSize: 'var(--sc-text-sm)', textDecoration: 'underline', textUnderlineOffset: 3 }}
+            >
+              另有 {lab.filter((t) => t.status === 'archived').length} 个主动砍掉 · Lab
+            </a>
           </div>
         </section>
 
         {/* ---------- Toolbar ---------- */}
         <section className="sc-container" style={{ paddingBottom: 'var(--sc-space-4)' }}>
+          {showLab && (
+            <div
+              className="sc-card"
+              style={{ background: 'var(--sc-ink-100)', padding: 'var(--sc-space-4)', marginBottom: 'var(--sc-space-4)' }}
+            >
+              <h2 style={{ fontSize: 'var(--sc-text-lg)', marginBottom: 'var(--sc-space-2)' }}>
+                Lab：停掉的、没上首页的，都在这
+              </h2>
+              <p className="sc-muted" style={{ fontSize: 'var(--sc-text-sm)', maxWidth: 680 }}>
+                首页只放最能打的。<strong style={{ color: 'var(--sc-ink-900)' }}>敢把砍掉的需求亮出来，
+                比多摆五个工具更能说明我会做取舍</strong>——每张归档卡片都写了为什么停，
+                未精选的在线工具照常可点可用。
+              </p>
+            </div>
+          )}
           <div className="sc-row sc-wrap" style={{ gap: 'var(--sc-space-2)' }}>
             <button
               type="button"
               className={`sc-btn sc-btn-sm ${!showLab ? 'sc-btn-primary' : ''}`}
-              onClick={() => setShowLab(false)}
+              onClick={() => gotoView('featured')}
+              aria-pressed={!showLab}
             >
               精选 {featured.length}
             </button>
             <button
               type="button"
               className={`sc-btn sc-btn-sm ${showLab ? 'sc-btn-primary' : ''}`}
-              onClick={() => setShowLab(true)}
+              onClick={() => gotoView('lab')}
+              aria-pressed={showLab}
             >
               Lab · 归档与实验 {lab.length}
             </button>

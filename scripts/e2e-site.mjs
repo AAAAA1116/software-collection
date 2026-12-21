@@ -114,6 +114,49 @@ try {
     check('能返回门户', true, '（用直接导航）')
   }
 
+  // ---------- 5b. Lab 归档页（hash 路由） ----------
+  await page.goto(BASE, { waitUntil: 'networkidle' })
+
+  // hero 上的「主动砍掉」入口存在
+  const labLink = page.getByRole('link', { name: /主动砍掉/ })
+  check('首页有 Lab 入口（含砍掉计数）', (await labLink.count()) > 0)
+
+  // 点 Lab 按钮切视图，URL 应变成 #/lab
+  await page.getByRole('button', { name: /Lab · 归档与实验/ }).click()
+  await page.waitForTimeout(300)
+  check('切 Lab 后 URL 带 #/lab', page.url().includes('#/lab'), page.url())
+  let labBody = await page.locator('body').innerText()
+  check('Lab 说明块渲染（讲取舍叙事）', labBody.includes('停掉的、没上首页的'))
+  check('Lab 显示选题阶段砍掉的案例', labBody.includes('算法造数对拍'))
+  check('归档卡片显示「为什么停」', labBody.includes('为什么停'))
+  check(
+    '归档案例的理由可验证（提到 AI 打分/复核）',
+    /AI 打的|复核/.test(labBody),
+  )
+  check('未精选的在线工具也在 Lab（md-batch-export）', labBody.includes('批量导出'))
+
+  // 直达深链：#/lab 直接访问（书签/分享场景）
+  await page.goto(`${BASE}#/lab`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(300)
+  const deepBody = await page.locator('body').innerText()
+  check('深链 #/lab 直达 Lab 视图', deepBody.includes('停掉的、没上首页的'), page.url())
+
+  // 浏览器后退应回到精选视图
+  await page.goBack()
+  await page.waitForTimeout(300)
+  check('浏览器后退回到精选', !page.url().includes('#/lab') || (await page.getByText('每个都能在线打开').count()) > 0)
+
+  // 精选视图默认态
+  await page.goto(`${BASE}#/`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(300)
+  const featBody = await page.locator('body').innerText()
+  check('默认视图是精选（无 Lab 说明块）', !featBody.includes('停掉的、没上首页的'))
+  check('精选卡片仍正常渲染', (await page.locator('a.sc-card').count()) >= 5)
+
+  // 源码入口：repo 配置后必须出现且为真地址
+  const repoLink = page.locator('header a[href*="github.com"]')
+  check('头部源码按钮已恢复（repo 已配置）', (await repoLink.count()) > 0)
+
   // ---------- 6. 移动端 ----------
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(BASE, { waitUntil: 'networkidle' })
