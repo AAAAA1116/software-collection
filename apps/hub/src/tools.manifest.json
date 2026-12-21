@@ -163,6 +163,28 @@
         "效率",
         "学生向"
       ]
+    },
+    {
+      "slug": "site-pulse",
+      "name": "站点心跳",
+      "summary": "这个站点自己监控自己：每分钟探一次全链路，宕机 3 分钟告警，状态墙 + 24h 时间线。",
+      "status": "live",
+      "featured": true,
+      "flagship": false,
+      "url": "/tools/site-pulse/",
+      "source": "",
+      "pain": "12-18 体检发现 nginx 反代静默失效——上线即坏没人知道；监控表「可用性告警」一直是空行。",
+      "hours": 0.6,
+      "stack": [
+        "Vite",
+        "React",
+        "systemd timer",
+        "Node"
+      ],
+      "tags": [
+        "运维",
+        "监控"
+      ]
     }
   ]
 }

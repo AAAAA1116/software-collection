@@ -139,10 +139,10 @@ software_collection/
 | Stage 0 基建就绪 | ✅ 完成（公网已上线） |
 | Stage 1 单点闭环 | ✅ 通过（真实使用→反馈→迭代闭环已跑通） |
 | Stage 2 节奏起飞 | ✅ **达标：5 个工具，平均 2.34h/工具** |
-| Stage 3 矩阵展示 | ⚪ 下一步 |
+| Stage 3 矩阵展示 | 🟡 **进行中：已 7 个**（目标 8–10，门户精选 8） |
 | Stage 4 旗舰抗打 | ⚪ |
 
-**已上线工具**（5 个）：
+**已上线工具**（7 个）：
 
 | 工具 | 说明 | 工时 |
 |---|---|---|
@@ -151,6 +151,8 @@ software_collection/
 | [EXPLAIN 透镜](https://software-collection.pages.dev/tools/sql-explain-lens/) ⭐旗舰 | MySQL 执行计划解析+诊断+计划树 | 2.5h |
 | [日志分拣](https://software-collection.pages.dev/tools/log-triage/) | 日志聚类+突增检测 | 2.2h |
 | [API Mock 工作室](http://180.76.227.104/tools/api-mock-studio/) | 真实 mock 服务：配路由→curl 可调 | 2.3h |
+| [批量导出](http://180.76.227.104/tools/md-batch-export/) | 一堆 md 笔记→先看内容→一键全转 Word/打印 PDF | **0.75h** |
+| [站点心跳](http://180.76.227.104/tools/site-pulse/) | 站点自监控：全链路探针+24h 时间线+宕机告警 | **0.6h** |
 
 详见 [ROADMAP.md](ROADMAP.md)。
 
