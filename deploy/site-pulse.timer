@@ -1,0 +1,15 @@
+# 每 60s 拉起 site-pulse.service。
+# 用 timer 而不是常驻 setInterval：进程用完即走（内存纪律），
+# 且它自己不配当监控对象——systemd 日志（journalctl -u site-pulse.timer）永远在场。
+[Unit]
+Description=site-pulse probe timer (every 60s)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+AccuracySec=10s
+Persistent=true
+Unit=site-pulse.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,24 @@
+# site-pulse 探测器：oneshot 服务（无常驻进程，见 specs/spec.md 否决 1）
+[Unit]
+Description=site-pulse probe (software collection watchdog)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/software-collection/site-pulse
+ExecStart=/usr/local/bin/node probe/probe.mjs
+# 结果目录 / 状态目录 / 告警配置（chmod 600，不进 git）
+Environment=PULSE_DATA=/var/www/software-collection/tools/site-pulse/data
+Environment=PULSE_STATE=/var/lib/site-pulse
+Environment=PULSE_CONFIG=/etc/site-pulse/config.json
+Environment=PULSE_KEEP_DAYS=7
+Environment=PULSE_ALERT_THRESHOLD=3
+# 单次探测最坏 ~30s，给足但必须封顶，别拖死下一个周期
+TimeoutStartSec=90
+MemoryMax=64M
+StandardOutput=append:/var/log/site-pulse/probe.log
+StandardError=append:/var/log/site-pulse/probe.log
+SyslogIdentifier=site-pulse
+
+[Install]
+WantedBy=multi-user.target

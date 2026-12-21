@@ -29,6 +29,7 @@ cloudflare.txt
 logs/
 npm-debug.log*
 pnpm-debug.log*
+.tmp-*/
 .DS_Store
 Thumbs.db
 
