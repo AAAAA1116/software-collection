@@ -22,9 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 版本只由 package.json 的 packageManager 字段（pnpm@12.3.4）提供；
+      # 这里再写 version: 12 会让 action-setup 直接报「Multiple versions」
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - uses: actions/setup-node@v4
         with:
@@ -64,15 +64,18 @@ jobs:
   deploy:
     name: 部署到轻量云
     needs: verify
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # SSH secrets 未配置时跳过（而不是红）。配置好 Secrets 后此 job 自动生效。
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+      secrets.SSH_PRIVATE_KEY != '' && secrets.SSH_HOST != ''
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v4
 
+      # 版本只由 package.json 的 packageManager 字段（pnpm@12.3.4）提供；
+      # 这里再写 version: 12 会让 action-setup 直接报「Multiple versions」
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - uses: actions/setup-node@v4
         with:
