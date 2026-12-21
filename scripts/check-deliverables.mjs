@@ -51,6 +51,29 @@ async function checkTool(slug) {
 
   // --- README 内容 ---
   const readmePath = join(dir, 'README.md')
+
+  // --- 版本一致性：CHANGELOG 首条版本必须等于 package.json ---
+  // 背景：2026-12-18 体检轮的修复改完代码直接合进大提交，CHANGELOG/版本号没跟上，
+  // 直到 12-19 才补记。「改了代码没记账」当时没有任何检查能拦住，这里补上。
+  const pkgPath = join(dir, 'package.json')
+  const changelogPath = join(dir, 'CHANGELOG.md')
+  if (await exists(pkgPath) && await exists(changelogPath)) {
+    try {
+      const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
+      const cl = await readFile(changelogPath, 'utf8')
+      const m = cl.match(/^## \[(\d+\.\d+\.\d+)\]/m)
+      if (!m) {
+        problems.push('CHANGELOG 里找不到 `## [x.y.z]` 版本标题')
+      } else if (m[1] !== pkg.version) {
+        problems.push(
+          `版本不同步：CHANGELOG 最新 [${m[1]}] ≠ package.json ${pkg.version}（改了行为就要同步记账 + 升版本）`,
+        )
+      }
+    } catch (e) {
+      problems.push(`版本一致性检查失败：${e.message}`)
+    }
+  }
+
   if (await exists(readmePath)) {
     const readme = await readFile(readmePath, 'utf8')
 

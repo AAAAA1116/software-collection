@@ -35,8 +35,14 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # 规则 2/3/4 的自动化检查：README/spec/ErrorBoundary/health 缺一不可
+      # （含版本一致性闸门：CHANGELOG 首条 ≠ package.json 版本 → 直接红）
       - name: 交付物自检
         run: pnpm check
+
+      # 旗舰标准 §5「有测试且 CI 里真的跑」：356 个单测必须进流水线，
+      # 之前只跑 check+build，单测在 CI 里是死代码（2026-12-19 留痕复盘发现）
+      - name: 全量单测
+        run: pnpm test:all
 
       - name: 构建门户
         run: pnpm --filter @sc/hub build
