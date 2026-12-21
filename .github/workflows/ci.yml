@@ -58,16 +58,22 @@ jobs:
           retention-days: 7
 
   # ============================================================
-  # 2. 部署：只在 main 分支、且 verify 通过后执行
+  # 2. 部署：只在 main 分支、verify 通过、且显式打开 DEPLOY_ENABLED 时执行
   #    留痕：每次上线都有对应的 Actions 记录（面试可查）
   # ============================================================
   deploy:
     name: 部署到轻量云
     needs: verify
-    # SSH secrets 未配置时跳过（而不是红）。配置好 Secrets 后此 job 自动生效。
+    # SSH secrets 还没配 → 先不跑，避免每次 push 都红。
+    # 配好 Secrets 后，在仓库 Settings → Secrets and variables → Actions →
+    # Variables 里新增仓库变量 DEPLOY_ENABLED = true，此 job 即生效。
+    #
+    # ⚠️ 这里用 vars 而不是直接判断 secrets：job 级 if 的可用上下文里
+    #    **没有 secrets**（只有 github/needs/vars/inputs），写 secrets.X 会让
+    #    整个 workflow 解析失败（jobs=0）。这个坑是首次真推 CI 抓出来的。
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'push' &&
-      secrets.SSH_PRIVATE_KEY != '' && secrets.SSH_HOST != ''
+      vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: production
     steps:
