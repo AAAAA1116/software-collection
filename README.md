@@ -7,6 +7,9 @@
 - 主入口（HTTPS，推荐）：**https://software-collection.pages.dev**
 - 自建服务器（运维演示）：http://180.76.227.104
 
+**源码 / CI**：https://github.com/AAAAA1116/software-collection
+（每次 push 自动跑：交付物自检 + 356 个单测 + 全工具构建；历史 = git log，工时 = docs/耗时台账.md）
+
 **目标岗位**：全栈 / 不限　**部署**：Cloudflare Pages（静态）+ 自有 2G 轻量云（后端与运维）
 
 ---
