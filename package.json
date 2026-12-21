@@ -29,8 +29,10 @@
     "e2e:log-triage": "node scripts/e2e-log-triage.mjs",
     "test:api-mock": "node --test tools/api-mock-studio/server/lib.test.js",
     "test:api-mock-ui": "node --test --experimental-strip-types tools/api-mock-studio/src/ui-utils.test.ts",
+    "test:md-export": "node --test --experimental-strip-types tools/md-batch-export/src/core.test.ts",
     "e2e:api-mock": "node scripts/e2e-api-mock.mjs",
-    "test:all": "pnpm test:core && pnpm test:env-doctor && pnpm test:sql-lens && pnpm test:log-triage && pnpm test:api-mock && pnpm test:api-mock-ui"
+    "e2e:md-export": "node scripts/e2e-md-export.mjs",
+    "test:all": "pnpm test:core && pnpm test:env-doctor && pnpm test:sql-lens && pnpm test:log-triage && pnpm test:api-mock && pnpm test:api-mock-ui && pnpm test:md-export"
   },
   "devDependencies": {
     "playwright": "^1.66.0",

@@ -12,7 +12,7 @@
       "base": "http://180.76.227.104"
     }
   ],
-  "updatedAt": "2026-12-18",
+  "updatedAt": "2026-12-21",
   "tools": [
     {
       "slug": "ddl-board",
@@ -141,6 +141,28 @@
         "基建"
       ],
       "archiveReason": "无真实使用场景，保留作为流水线冒烟测试用例"
+    },
+    {
+      "slug": "md-batch-export",
+      "name": "批量导出",
+      "summary": "拖进一堆 md 笔记，先看内容再一键全转 Word（zip）/ 打印 PDF。",
+      "status": "live",
+      "featured": false,
+      "flagship": false,
+      "url": "/tools/md-batch-export/",
+      "source": "",
+      "pain": "桌面两个 md 文件夹存了什么自己都忘了；交作业要挨个打开转格式。",
+      "hours": 0.75,
+      "stack": [
+        "Vite",
+        "React",
+        "marked",
+        "docx"
+      ],
+      "tags": [
+        "效率",
+        "学生向"
+      ]
     }
   ]
 }
