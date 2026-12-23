@@ -44,6 +44,12 @@ jobs:
       - name: 全量单测
         run: pnpm test:all
 
+      # 覆盖率统计：与 test:all 同一批测试文件，改用 Node 内置覆盖率
+      # （--experimental-test-coverage，口径为 Node 的行/分支/函数统计）。
+      # 本地已验证 2026-12-22 全绿退出码 0，故此处作为阻塞步骤。
+      - name: 测试覆盖率（Node 内置）
+        run: pnpm test:cov
+
       - name: 构建门户
         run: pnpm --filter @sc/hub build
 
