@@ -12,7 +12,7 @@
       "base": "http://180.76.227.104"
     }
   ],
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-23",
   "tools": [
     {
       "slug": "ddl-board",
@@ -185,6 +185,27 @@
         "运维",
         "监控"
       ]
+    },
+    {
+      "slug": "screenshot-to-table",
+      "name": "截图转表格",
+      "summary": "把论文/PPT 截图里的表格识别成可复制的表格。",
+      "status": "archived",
+      "featured": false,
+      "flagship": false,
+      "url": "",
+      "source": "",
+      "pain": "论文/PPT 里的表格要抄进 Excel，手打一下午。",
+      "hours": 0,
+      "stack": [
+        "未开发",
+        "tesseract.js 试水"
+      ],
+      "tags": [
+        "数据否决",
+        "选题淘汰"
+      ],
+      "archiveReason": "试水数据否决（一行产品代码没写）：10 张真实感表格图共 193 格逐格比对，tesseract.js 严格单元格准确率 37.8%（最优预处理也只有 67.4%），低质量场景 4–33%；高置信静默错数字；表格结构通道恒空要全自研；wasm+中文包 2.7MB 破首屏红线。报告：docs/reviews/screenshot-ocr-试水.md"
     },
     {
       "slug": "oi-input-gen",

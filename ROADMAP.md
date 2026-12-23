@@ -100,10 +100,11 @@
 
 **目标**：门户成型，**此时开始投简历**。
 
-- 累计 **8–10 个**工具 —— 当前 **7 个**（12-21 新增 md-batch-export、site-pulse）
+- 累计 **8–10 个**工具 —— 当前 **7 个**（12-21 新增 md-batch-export、site-pulse；
+  12-23 screenshot-to-table 试水数据否决、归档不占名额）
 - 门户精选 8 个，其余进 `/lab` 归档页 —— **Lab 已上线（12-21）**：
-  hash 路由 `#/lab` 可深链可后退；未精选在线工具 + 2 个归档案例（hello-tool、
-  oi-input-gen「没写一行代码就砍」）都带「为什么停」；首页数据条挂 Lab 入口；
+  hash 路由 `#/lab` 可深链可后退；未精选在线工具 + 3 个归档案例（hello-tool、
+  oi-input-gen「没写一行代码就砍」、screenshot-to-table「193 格实测 37.8% 砍」）都带「为什么停」；首页数据条挂 Lab 入口；
   源码按钮随 manifest.repo（GitHub 真实仓库）恢复
 - 统一视觉、统一卡片信息、移动端适配完成
 - 补齐 `docs/面试证据索引.md`
