@@ -8,7 +8,7 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildStatus, decideAlert, probeChain, probeHttp, updateTargetState } from './lib.mjs'
+import { buildStatus, decideAlert, probeChain, probeHttp, renderPayload, updateTargetState } from './lib.mjs'
 
 /* ---------- 假 fetch 工具 ---------- */
 
@@ -217,5 +217,45 @@ describe('updateTargetState 与 buildStatus', () => {
     for (const key of ['id', 'label', 'url', 'ok', 'latencyMs', 'checkedAt', 'fails', 'note']) {
       assert.ok(key in t, `缺字段 ${key}`)
     }
+  })
+
+  test('自定义阈值（PULSE_ALERT_THRESHOLD）确实生效——曾被读入但没传下去', () => {
+    let prev = {}
+    let last = null
+    for (let i = 1; i <= 2; i++) {
+      last = updateTargetState(prev, { ok: false }, i, 2)
+      prev = last.state
+    }
+    assert.equal(last.state.fails, 2)
+    assert.equal(last.state.down, true)
+    assert.equal(last.event, 'down')
+  })
+})
+
+describe('renderPayload：告警模板渲染（ntfy JSON 通道接入时抓出的坑）', () => {
+  test('换行和引号不会破坏 JSON——必须在序列化前替换', () => {
+    const out = renderPayload(
+      { topic: 't', title: 'TITLE', message: 'MESSAGE' },
+      '🔴 宕机：Mock /health',
+      '第一行\n第二行 "带引号"\n\t第三行',
+    )
+    // 若按旧写法（先 stringify 再 replaceAll），这里 JSON.parse 会炸（裸换行）
+    const parsed = JSON.parse(JSON.stringify(out))
+    assert.equal(parsed.title, '🔴 宕机：Mock /health')
+    assert.equal(parsed.message, '第一行\n第二行 "带引号"\n\t第三行')
+  })
+
+  test('数组与嵌套对象里的占位符也替换', () => {
+    const out = renderPayload(
+      { tags: ['TITLE'], nested: { deep: 'MESSAGE' }, num: 3, flag: true },
+      'T',
+      'M',
+    )
+    assert.deepEqual(out, { tags: ['T'], nested: { deep: 'M' }, num: 3, flag: true })
+  })
+
+  test('旧实现（先 stringify 再 replaceAll）确实产出非法 JSON——防回退说明', () => {
+    const oldWay = JSON.stringify({ message: 'MESSAGE' }).replaceAll('MESSAGE', 'a\nb')
+    assert.throws(() => JSON.parse(oldWay))
   })
 })

@@ -77,8 +77,38 @@ ssh prod 'bash /tmp/site-pulse-probe-stage/install-site-pulse.sh'
 systemctl status site-pulse.timer
 journalctl -u site-pulse.service -n 20
 cat /var/log/site-pulse/probe.log
-vim /etc/site-pulse/config.json   # {"webhook":{"url":"https://ntfy.sh/xxx"}}
+vim /etc/site-pulse/config.json   # 见下方「告警通道接入」示例
 ```
+
+## 告警通道接入（真实使用记录 #2，2026-12-23）
+
+ntfy JSON API 已配好并端到端验证：停 `sc-api-mock` → 3 轮后日志出现
+`down:mock-health(sent)`、`down:mock-chain(sent)`，ntfy 实际收到 2 条
+（标题「🔴 宕机：…」/ 正文含地址、失败次数、时间、原因 / priority / tags / click 全对）；
+恢复后收到 2 条 `recover`。手机装 ntfy App 订阅同一 topic 即可收到。
+
+配置示例（服务器 `/etc/site-pulse/config.json`，chmod 600，**不进 git**）：
+
+```json
+{
+  "webhook": {
+    "url": "https://ntfy.sh",
+    "method": "POST",
+    "payload": {
+      "topic": "<随机 topic，不写进仓库>",
+      "title": "TITLE",
+      "message": "MESSAGE",
+      "priority": 4,
+      "tags": ["rotating_light"],
+      "click": "http://180.76.227.104/tools/site-pulse/"
+    }
+  }
+}
+```
+
+`TITLE` / `MESSAGE` 占位符在**对象层级**替换后再序列化——旧写法先 `JSON.stringify`
+再 `replaceAll`，正文里的换行会变成 JSON 字符串里的裸换行（非法 JSON），
+ntfy 会把整段 JSON 当纯文本存。接入真实通道才暴露，见 CHANGELOG 0.1.1。
 
 ## 故障演习（真实使用记录 #1，2026-12-21）
 

@@ -12,7 +12,7 @@
 
 import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildStatus, probeChain, probeHttp, updateTargetState } from './lib.mjs'
+import { buildStatus, probeChain, probeHttp, renderPayload, updateTargetState } from './lib.mjs'
 
 const DATA_DIR = process.env.PULSE_DATA ?? '/var/www/software-collection/tools/site-pulse/data'
 const STATE_DIR = process.env.PULSE_STATE ?? '/var/lib/site-pulse'
@@ -67,8 +67,10 @@ async function sendAlert(config, event, target, now) {
     event === 'down'
       ? `${target.url ?? target.chain}\n连续失败 ${target.fails} 次，起于 ${new Date(now).toISOString()}\n${target.note ?? ''}`
       : `${target.url ?? target.chain}\n恢复于 ${new Date(now).toISOString()}`
-  const template = hook.payload ?? { topic: 'site-pulse', title, message: body }
-  const payload = JSON.stringify(template).replaceAll('TITLE', title).replaceAll('MESSAGE', body)
+  const template = hook.payload ?? { topic: 'site-pulse', title: 'TITLE', message: 'MESSAGE' }
+  // 在对象层级替换占位符再序列化——先 stringify 再 replaceAll 会因正文换行产生非法 JSON
+  // （ntfy 真实通道接入时暴露，见 CHANGELOG 0.1.1 Fixed）
+  const payload = JSON.stringify(renderPayload(template, title, body))
   try {
     const res = await fetch(hook.url, {
       method: hook.method ?? 'POST',
@@ -96,7 +98,9 @@ async function main() {
     targets.map(async (t) => {
       if (t.chain) {
         const r = await probeChain(t.chain, { timeoutMs: t.timeoutMs ?? 12000 })
-        return { ...t, ...r, chain: true }
+        // 保留 chain 地址进 url 字段：之前 ...r 之后 chain:true 把原 URL 覆盖成布尔，
+        // 告警正文里链条目标写成 "true"（真实 ntfy 通道演习抓到的 cosmetic bug）
+        return { ...t, ...r, chain: true, url: t.chain }
       }
       const r = await probeHttp(t.url, {
         timeoutMs: t.timeoutMs ?? 8000,
@@ -116,7 +120,7 @@ async function main() {
   for (const r of results) {
     if (r.soft) continue
     const prev = prevStates[r.id]
-    const { state, event } = updateTargetState(prev, { ok: r.ok }, now)
+    const { state, event } = updateTargetState(prev, { ok: r.ok }, now, ALERT_THRESHOLD)
     states[r.id] = state
     if (event !== 'none') {
       events.push({ event, target: { ...r, fails: state.fails } })

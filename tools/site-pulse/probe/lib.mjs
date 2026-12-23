@@ -132,9 +132,9 @@ export function decideAlert({ failed, wasDown, fails, threshold = 3 }) {
 }
 
 /** 一轮探测后更新的目标状态 */
-export function updateTargetState(prev, res, now) {
+export function updateTargetState(prev, res, now, threshold = 3) {
   const fails = res.ok ? 0 : (prev?.fails ?? 0) + 1
-  const decision = decideAlert({ failed: !res.ok, wasDown: Boolean(prev?.down), fails })
+  const decision = decideAlert({ failed: !res.ok, wasDown: Boolean(prev?.down), fails, threshold })
   return {
     state: {
       fails,
@@ -145,6 +145,29 @@ export function updateTargetState(prev, res, now) {
     },
     event: decision.event,
   }
+}
+
+/**
+ * 告警模板渲染：在**对象层级**替换 TITLE / MESSAGE 占位符，再交给 JSON.stringify。
+ *
+ * ⚠️ 不能先 JSON.stringify 再对序列化文本 replaceAll：
+ * down 事件正文里有换行，直接替换会把裸换行塞进 JSON 字符串字面量 → 非法 JSON。
+ * 这个坑在接入 ntfy 真实通道时暴露（之前只记录不发，看不出来），
+ * 见 CHANGELOG 0.1.1 Fixed。
+ */
+export function renderPayload(template, title, body) {
+  const sub = (s) => s.replaceAll('TITLE', title).replaceAll('MESSAGE', body)
+  const walk = (v) => {
+    if (typeof v === 'string') return sub(v)
+    if (Array.isArray(v)) return v.map(walk)
+    if (v && typeof v === 'object') {
+      const out = {}
+      for (const [k, val] of Object.entries(v)) out[k] = walk(val)
+      return out
+    }
+    return v
+  }
+  return walk(template)
 }
 
 /** 组装 status.json（唯一的前后端契约） */

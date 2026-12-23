@@ -2,6 +2,31 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.1.1] - 2026-12-23
+
+告警通道首次真接通（ntfy）；三条 bug 都是接真实通道 + 真实断服演习抓出来的。
+
+### Changed
+
+- 告警通道已配置并端到端验证：`/etc/site-pulse/config.json` 接 ntfy JSON API
+  （配置在服务器，不进 git）。2026-12-23 演习实测
+  `down:mock-health(sent)`、`down:mock-chain(sent)` 与
+  `recover:... (sent)` 均送达，ntfy 实际收到 4 条消息，标题/正文/priority/tags/click 正确。
+  0.1.0 的「告警通道未配真实 webhook」限制解除
+- 单测 15 → 19（renderPayload 3 项 + 自定义阈值 1 项）
+
+### Fixed
+
+- **告警模板先序列化后替换 → 正文含换行时产出非法 JSON**（真实 ntfy 接入时暴露）：
+  旧写法 `JSON.stringify(template).replaceAll('TITLE'|'MESSAGE', ...)` 会把裸换行
+  塞进 JSON 字符串字面量；ntfy 把整段 JSON 当纯文本消息存（上一版实际出发就是
+  `message` 里嵌一坨原始 JSON）。改为 `renderPayload` 在对象层级替换后再 stringify，
+  并对旧写法加了反证测试（旧写法产物 JSON.parse 必炸）
+- **`PULSE_ALERT_THRESHOLD` 读了但没传下去**：`updateTargetState` 恒用默认 3。
+  现在传入 `decideAlert`，补单测
+- **mock-chain 结果 `chain: true` 覆盖了 chain URL**：告警正文地址显示成 `true`。
+  结果映射保留 `url: t.chain`，恢复消息已实测正确
+
 ## [0.1.0] - 2026-12-21
 
 首个可用版本，已上线并做过故障演习。
