@@ -4,6 +4,7 @@ import type { Manifest, Tool } from './types'
 import { MAX_FEATURED } from './types'
 import { ToolCard } from './ToolCard'
 import manifest from './tools.manifest.json'
+import './portal.css'
 
 type Filter = 'all' | 'live' | 'flagship'
 
@@ -96,34 +97,36 @@ export function App() {
     setAnnounce(`当前显示 ${visible.length} 个工具`)
   }, [visible.length, query, filter, showLab])
 
+  const archivedCount = lab.filter((t) => t.status === 'archived').length
+
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <div className="portal">
       {/* X-1：屏幕阅读器播报（视觉上不可见） */}
       <LiveStatus message={announce} />
-      {/* ---------- Header ---------- */}
-      <header
-        style={{
-          borderBottom: 'var(--sc-border)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          background: 'var(--sc-ink-50)',
-          backdropFilter: 'blur(8px)',
-        }}
-      >
-        <div className="sc-container sc-row-between" style={{ height: 'var(--sc-header-height)' }}>
-          <div className="sc-row" style={{ gap: 'var(--sc-space-3)' }}>
-            <strong style={{ fontSize: 'var(--sc-text-lg)' }}>软件集</strong>
-            <span className="sc-badge sc-badge-neutral sc-mono">collection</span>
-          </div>
-          <nav className="sc-row" style={{ gap: 'var(--sc-space-2)' }}>
-            <a className="sc-btn sc-btn-ghost sc-btn-sm" href="#about">
+
+      {/* ---------- Header（nav-bar：64px，白底 hairline） ---------- */}
+      <header className="portal-header">
+        <div className="sc-container portal-header-inner">
+          <a className="portal-brand" href="#/">
+            <span className="portal-mark" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+            <strong className="portal-brand-name">软件集</strong>
+            <span className="portal-brand-tag">collection</span>
+          </a>
+          <nav className="portal-nav">
+            <a className="portal-navlink" href="#about">
               说明
+            </a>
+            <a className="portal-navlink" href="#/lab">
+              Lab
             </a>
             {/* 只在配置了真实仓库地址时才显示，避免假链接 */}
             {data.repo && (
               <a
-                className="sc-btn sc-btn-ghost sc-btn-sm"
+                className="portal-navlink"
                 href={data.repo}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -136,170 +139,166 @@ export function App() {
       </header>
 
       <main style={{ flex: 1 }}>
-        {/* ---------- Hero ---------- */}
-        <section className="sc-container" style={{ paddingBlock: 'var(--sc-space-7)' }}>
-          <h1
-            style={{
-              fontSize: 'clamp(var(--sc-text-2xl), 5vw, var(--sc-text-3xl))',
-              letterSpacing: '-0.02em',
-              marginBottom: 'var(--sc-space-4)',
-              maxWidth: 720,
-            }}
-          >
-            一批我自己每天在用的工具，
-            <br />
-            <span style={{ color: 'var(--sc-accent)' }}>每个都能在线打开。</span>
-          </h1>
-          <p
-            className="sc-muted"
-            style={{ fontSize: 'var(--sc-text-base)', maxWidth: 620, marginBottom: 'var(--sc-space-5)' }}
-          >
-            不是 Demo 截图。每一张卡片后面都有一个可直接访问的线上地址、一份写清踩坑过程的
-            README，和一段记录真实工时的提交时间线。
-          </p>
+        {/* ---------- Hero（mesh 渐变大气背板 + 负字距大标题） ---------- */}
+        <section className="portal-hero">
+          <div className="portal-mesh" aria-hidden />
+          <div className="sc-container portal-hero-inner">
+            <p className="portal-eyebrow">
+              PERSONAL SOFTWARE COLLECTION · 2026
+            </p>
+            <h1 className="portal-title">
+              一批我自己每天在用的工具，
+              <br />
+              每个都能在线打开。
+            </h1>
+            <p className="portal-sub">
+              不是 Demo 截图。每一张卡片后面都有一个可直接访问的线上地址、一份写清踩坑过程的
+              README，和一段记录真实工时的提交时间线。
+            </p>
 
-          {/* 数据条：用事实代替形容词 */}
-          <div
-            className="sc-row sc-wrap"
-            style={{ gap: 'var(--sc-space-5)', fontSize: 'var(--sc-text-sm)' }}
-          >
-            <Stat label="在线可用" value={`${stats.live}`} suffix={`/ ${stats.total}`} />
-            <Stat label="旗舰项目" value={`${stats.flagship}`} />
-            <Stat label="累计开发" value={`${stats.hours}`} suffix="小时" />
-            <a
-              href="#/lab"
-              className="sc-muted"
-              style={{ fontSize: 'var(--sc-text-sm)', textDecoration: 'underline', textUnderlineOffset: 3 }}
-            >
-              另有 {lab.filter((t) => t.status === 'archived').length} 个主动砍掉 · Lab
-            </a>
+            <div className="portal-cta-row">
+              <a className="portal-cta portal-cta-primary" href="#tools">
+                看全部 {stats.total} 个工具
+              </a>
+              <a className="portal-cta portal-cta-secondary" href="#/lab">
+                我砍掉的 {archivedCount} 个 →
+              </a>
+            </div>
+
+            {/* 数据条：用事实代替形容词 */}
+            <div className="portal-stats">
+              <div className="portal-stat">
+                <span className="portal-stat-value">
+                  {stats.live}
+                  <span className="portal-stat-suffix">/ {stats.total}</span>
+                </span>
+                <span className="portal-stat-label">在线可用</span>
+              </div>
+              <div className="portal-stat">
+                <span className="portal-stat-value">{stats.flagship}</span>
+                <span className="portal-stat-label">旗舰项目</span>
+              </div>
+              <div className="portal-stat">
+                <span className="portal-stat-value">
+                  {stats.hours}
+                  <span className="portal-stat-suffix">小时</span>
+                </span>
+                <span className="portal-stat-label">累计开发</span>
+              </div>
+              <a className="portal-stat portal-stat-link" href="#/lab">
+                <span className="portal-stat-value">另有 {archivedCount} 个主动砍掉 · Lab</span>
+                <span className="portal-stat-label">每个都写了为什么停</span>
+              </a>
+            </div>
           </div>
         </section>
 
         {/* ---------- Toolbar ---------- */}
-        <section className="sc-container" style={{ paddingBottom: 'var(--sc-space-4)' }}>
-          {showLab && (
-            <div
-              className="sc-card"
-              style={{ background: 'var(--sc-ink-100)', padding: 'var(--sc-space-4)', marginBottom: 'var(--sc-space-4)' }}
-            >
-              <h2 style={{ fontSize: 'var(--sc-text-lg)', marginBottom: 'var(--sc-space-2)' }}>
-                Lab：停掉的、没上首页的，都在这
-              </h2>
-              <p className="sc-muted" style={{ fontSize: 'var(--sc-text-sm)', maxWidth: 680 }}>
-                首页只放最能打的。<strong style={{ color: 'var(--sc-ink-900)' }}>敢把砍掉的需求亮出来，
-                比多摆五个工具更能说明我会做取舍</strong>——每张归档卡片都写了为什么停，
-                未精选的在线工具照常可点可用。
-              </p>
+        <section id="tools" className="portal-section">
+          <div className="sc-container">
+            {showLab && (
+              <div className="portal-note">
+                <h2>Lab：停掉的、没上首页的，都在这</h2>
+                <p>
+                  首页只放最能打的。
+                  <strong>敢把砍掉的需求亮出来，比多摆五个工具更能说明我会做取舍</strong>
+                  ——每张归档卡片都写了为什么停，未精选的在线工具照常可点可用。
+                </p>
+              </div>
+            )}
+            <div className="portal-toolbar">
+              <div className="portal-tabs">
+                <button
+                  type="button"
+                  className="portal-tab"
+                  onClick={() => gotoView('featured')}
+                  aria-pressed={!showLab}
+                >
+                  精选 {featured.length}
+                </button>
+                <button
+                  type="button"
+                  className="portal-tab"
+                  onClick={() => gotoView('lab')}
+                  aria-pressed={showLab}
+                >
+                  Lab · 归档与实验 {lab.length}
+                </button>
+              </div>
+
+              <div className="portal-spacer" />
+
+              <select
+                className="portal-field"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as Filter)}
+                aria-label="筛选工具"
+              >
+                <option value="all">全部</option>
+                <option value="live">仅在线可用</option>
+                <option value="flagship">仅旗舰</option>
+              </select>
+
+              <input
+                className="portal-field"
+                type="search"
+                style={{ width: 180 }}
+                placeholder="搜索…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="搜索工具"
+              />
             </div>
-          )}
-          <div className="sc-row sc-wrap" style={{ gap: 'var(--sc-space-2)' }}>
-            <button
-              type="button"
-              className={`sc-btn sc-btn-sm ${!showLab ? 'sc-btn-primary' : ''}`}
-              onClick={() => gotoView('featured')}
-              aria-pressed={!showLab}
-            >
-              精选 {featured.length}
-            </button>
-            <button
-              type="button"
-              className={`sc-btn sc-btn-sm ${showLab ? 'sc-btn-primary' : ''}`}
-              onClick={() => gotoView('lab')}
-              aria-pressed={showLab}
-            >
-              Lab · 归档与实验 {lab.length}
-            </button>
-
-            <div style={{ flex: 1 }} />
-
-            <select
-              className="sc-select sc-btn-sm"
-              style={{ width: 'auto' }}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value as Filter)}
-              aria-label="筛选工具"
-            >
-              <option value="all">全部</option>
-              <option value="live">仅在线可用</option>
-              <option value="flagship">仅旗舰</option>
-            </select>
-
-            <input
-              className="sc-input sc-btn-sm"
-              style={{ width: 160 }}
-              placeholder="搜索…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="搜索工具"
-            />
           </div>
         </section>
 
         {/* ---------- Grid ---------- */}
-        <section
-          className="sc-container"
-          style={{ paddingBottom: 'var(--sc-space-8)' }}
-        >
-          {visible.length === 0 ? (
-            <div className="sc-empty">
-              <strong>这里还空着</strong>
-              <p className="sc-muted" style={{ fontSize: 'var(--sc-text-sm)' }}>
-                {showLab
-                  ? '还没有归档的工具 —— 这说明我还没失败过，或者还没开始。'
-                  : '没有匹配的工具，换个关键词试试。'}
-              </p>
-            </div>
-          ) : (
-            <div
-              style={{
-                display: 'grid',
-                gap: 'var(--sc-space-4)',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))',
-              }}
-            >
-              {visible.map((tool) => (
-                <ToolCard key={tool.slug} tool={tool} />
-              ))}
-            </div>
-          )}
+        <section className="portal-section">
+          <div className="sc-container">
+            {visible.length === 0 ? (
+              <div className="sc-empty">
+                <strong>这里还空着</strong>
+                <p style={{ fontSize: 'var(--sc-text-sm)' }}>
+                  {showLab
+                    ? '还没有归档的工具 —— 这说明我还没失败过，或者还没开始。'
+                    : '没有匹配的工具，换个关键词试试。'}
+                </p>
+              </div>
+            ) : (
+              <div className="portal-grid">
+                {visible.map((tool) => (
+                  <ToolCard key={tool.slug} tool={tool} />
+                ))}
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* ---------- About ---------- */}
-        <section
-          id="about"
-          className="sc-container"
-          style={{ paddingBottom: 'var(--sc-space-8)' }}
-        >
-          <div className="sc-card" style={{ background: 'var(--sc-ink-100)' }}>
-            <h2 style={{ fontSize: 'var(--sc-text-xl)', marginBottom: 'var(--sc-space-3)' }}>
-              这套东西是怎么做出来的
-            </h2>
-            <div
-              style={{
-                display: 'grid',
-                gap: 'var(--sc-space-4)',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
-                fontSize: 'var(--sc-text-sm)',
-                color: 'var(--sc-ink-600)',
-              }}
-            >
-              <div>
-                <strong style={{ color: 'var(--sc-ink-900)' }}>选题来自摩擦清单</strong>
-                <p style={{ marginTop: 'var(--sc-space-1)' }}>
+        {/* ---------- About（墨黑反色带：深色带就是层次） ---------- */}
+        <section id="about" className="portal-band-dark">
+          <div className="sc-container">
+            <p className="portal-eyebrow">HOW IT WAS BUILT</p>
+            <h2 className="portal-band-title">这套东西是怎么做出来的</h2>
+            <div className="portal-band-grid">
+              <div className="portal-band-item">
+                <strong>选题来自摩擦清单</strong>
+                <p>
                   每个工具都对应一个我真实被烦过的场景，按「频次 × 痛感 × 可实现」打分后才开工。
+                  没被烦到的候选，宁可砍掉也不做。
                 </p>
               </div>
-              <div>
-                <strong style={{ color: 'var(--sc-ink-900)' }}>AI 是引擎，判断是我的</strong>
-                <p style={{ marginTop: 'var(--sc-space-1)' }}>
+              <div className="portal-band-item">
+                <strong>AI 是引擎，判断是我的</strong>
+                <p>
                   模块拆分、边界兜底、方案否决全部留痕在 <code>specs/</code> 里，可查。
+                  每个工具至少 6 条方案否决记录。
                 </p>
               </div>
-              <div>
-                <strong style={{ color: 'var(--sc-ink-900)' }}>交付即稳定</strong>
-                <p style={{ marginTop: 'var(--sc-space-1)' }}>
-                  统一底座、容器化部署、健康检查与日志是默认动作，不是事后补的。
+              <div className="portal-band-item">
+                <strong>交付即稳定</strong>
+                <p>
+                  统一底座、自动巡检、健康检查与日志是默认动作，不是事后补的；
+                  站点自己监控自己（site-pulse）。
                 </p>
               </div>
             </div>
@@ -307,31 +306,14 @@ export function App() {
         </section>
       </main>
 
-      <footer
-        style={{
-          borderTop: 'var(--sc-border)',
-          paddingBlock: 'var(--sc-space-5)',
-          fontSize: 'var(--sc-text-xs)',
-          color: 'var(--sc-ink-400)',
-        }}
-      >
-        <div className="sc-container sc-row-between sc-wrap">
+      <footer className="portal-footer">
+        <div className="sc-container portal-footer-inner">
           <span>
             {data.owner} · 更新于 {data.updatedAt}
           </span>
-          <span className="sc-mono">software collection</span>
+          <span>software collection</span>
         </div>
       </footer>
-    </div>
-  )
-}
-
-function Stat({ label, value, suffix }: { label: string; value: string; suffix?: string }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-      <strong style={{ fontSize: 'var(--sc-text-xl)', color: 'var(--sc-ink-900)' }}>{value}</strong>
-      {suffix && <span className="sc-muted">{suffix}</span>}
-      <span className="sc-muted">{label}</span>
     </div>
   )
 }

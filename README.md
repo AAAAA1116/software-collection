@@ -57,6 +57,7 @@ pnpm check:urls
 ```
 software_collection/
 ├── PROJECT_GUIDE.md        ★ 给 AI 的约束总纲（每次开新会话先读这个）
+├── DESIGN.md               ★ 门户视觉规范（Vercel 设计规范，MIT；来源见 docs/设计规范应用.md）
 ├── ROADMAP.md              阶段规划 + 闸门 + 风险登记
 ├── BACKLOG.md              需求池与评分（必须保持 ≥8 个未做）
 │

@@ -1,0 +1,859 @@
+/* ============================================================
+   门户视觉规范 —— 依据根目录 DESIGN.md（Vercel 设计规范）
+
+   DESIGN.md 里最决定性的几条，落到这里的实现：
+   - 画布 #fafafa、卡片纯白、墨黑 #171717 是唯一主 CTA 色
+   - 多色 mesh 渐变只出现在 hero 尺度（大气背景），不缩成图标、
+     不砍成单色——它是整套装饰系统
+   - 标题 sentence-case + 重负字距（48px 对应 -2.4px ≈ -0.05em），
+     字重封顶 600，不用 700
+   - 层叠小阴影 + 1px 内嵌 hairline 环（不是单层大投影）
+   - 浅色 → 墨黑反色带（About）→ 浅色：深色带就是层次本身
+   - eyebrow / 技术标签走等宽字体，正文不走
+   - 不引入第六个强调色：墨黑 + 灰阶 + 渐变四对色
+
+   为什么单独一份 portal.css 而不改 packages/ui：
+   工具页要跟系统深浅色、且 e2e 已锁定现有 token；门户按规范是
+   固定浅色画布，改共享 token 会 8 个工具一起动、风险大收益小。
+   ============================================================ */
+
+.portal {
+  /* 颜色（DESIGN.md → colors） */
+  --p-canvas: #ffffff;
+  --p-canvas-soft: #fafafa;
+  --p-canvas-soft-2: #f5f5f5;
+  --p-ink: #171717;
+  --p-body: #4d4d4d;
+  /* 规范给的是 #888，但 12px 小字在 #fafafa 上只有 3.4:1（WCAG AA 要 4.5）——
+     这里取 #6b6b6b 把对比度拉回 5.1:1。宁可离色值近一点，也不能要用户眯眼。 */
+  --p-mute: #6b6b6b;
+  --p-mute-on-dark: #9a9a9a;
+  --p-hairline: #ebebeb;
+  --p-hairline-strong: #a1a1a1;
+  --p-link: #0070f3;
+  --p-link-deep: #0761d1;
+  --p-warning: #f5a623;
+  --p-error: #ee0000;
+
+  /* 排版：不下载品牌字体 Geist，用系统替代字体栈（规范提示"不要直接用品牌字体名"） */
+  --p-font-sans: Inter, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --p-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
+
+  /* 渐变：cyan / blue / magenta / amber 一条（只做大气背板） */
+  --p-gradient: linear-gradient(
+    90deg,
+    #007cf0 0%,
+    #00dfd8 28%,
+    #7928ca 58%,
+    #ff0080 80%,
+    #f9cb28 100%
+  );
+
+  /* 层叠阴影：多个小偏移 + 内嵌 hairline 环（DESIGN.md Elevation L1/L2/L3） */
+  --p-shadow-1: 0 0 0 1px rgb(0 0 0 / 8%), 0 1px 1px rgb(0 0 0 / 2%), 0 2px 2px rgb(0 0 0 / 4%);
+  --p-shadow-2: 0 0 0 1px rgb(0 0 0 / 10%), 0 2px 2px rgb(0 0 0 / 4%),
+    0 8px 8px -8px rgb(0 0 0 / 6%);
+  --p-shadow-3: 0 0 0 1px rgb(0 0 0 / 10%), 0 2px 2px rgb(0 0 0 / 4%),
+    0 8px 16px -4px rgb(0 0 0 / 6%);
+
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--p-canvas-soft);
+  color: var(--p-body);
+  font-family: var(--p-font-sans);
+  /* 门户是固定浅色画布：base.css 的深色模式会改 --sc-ink-*，
+     这里用独立 --p-* 变量，避免系统深色把画布翻黑 */
+  color-scheme: light;
+}
+
+/* 焦点环：浅底墨黑描边（规范：墨黑是唯一主色，不引第六个强调色）。
+   base.css 的 :focus-visible 用的是蓝 --sc-accent，门户里覆盖掉。 */
+.portal :focus-visible {
+  outline: 2px solid var(--p-ink);
+  outline-offset: 2px;
+}
+
+.portal-band-dark :focus-visible {
+  outline-color: #fff;
+}
+
+.portal a.portal-cta-primary:focus-visible {
+  outline: 2px solid var(--p-ink);
+  outline-offset: 3px;
+}
+
+/* 页内链接（工具页链接色）文字对比度：纯 #0070f3 在 #fafafa 上 4.36:1 略低，
+   仅在正文可点文字上用深一档的 link-deep */
+.portal-link {
+  color: var(--p-link-deep);
+}
+.portal-link:hover {
+  color: #0550ae;
+}
+
+.portal {
+  /* DESIGN.md 的页面宽度 ~1400px（legacy 1200）；这里取 1200，
+     保留两侧留白，也保证 3 列卡片不挤 */
+  --p-page-width: 1200px;
+}
+
+.portal .sc-container {
+  max-width: var(--p-page-width);
+}
+
+.portal ::selection {
+  background: var(--p-ink);
+  color: #f2f2f2;
+}
+
+.portal a {
+  color: var(--p-link-deep);
+}
+.portal a:hover {
+  color: #0550ae;
+}
+
+/* 链接元素上的显式颜色：.portal a（0,1,1）会压过单独类名（0,1,0） */
+.portal a.portal-brand,
+.portal a.portal-navlink,
+.portal a.portal-cta,
+.portal a.portal-stat-link,
+.portal a.portal-card {
+  color: var(--p-ink);
+}
+.portal a.portal-cta-primary {
+  color: #fff;
+}
+.portal a.portal-link {
+  color: var(--p-link-deep);
+}
+.portal a.portal-link:hover {
+  color: #0550ae;
+}
+
+/* ---------- Header ---------- */
+
+.portal-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgb(255 255 255 / 82%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--p-hairline);
+}
+
+.portal-header-inner {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.portal-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--p-ink);
+  text-decoration: none;
+}
+.portal-brand:hover {
+  color: var(--p-ink);
+}
+
+/* 品牌标记：两个方块，和 favicon 呼应 */
+.portal-mark {
+  display: inline-grid;
+  grid-template-columns: 7px 7px;
+  grid-template-rows: 7px 7px;
+  gap: 3px;
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--p-ink);
+  align-content: center;
+  justify-content: center;
+}
+.portal-mark i {
+  display: block;
+  background: var(--p-canvas);
+  border-radius: 1px;
+}
+.portal-mark i:nth-child(2) {
+  background: #3b82f6;
+}
+.portal-mark i:nth-child(3) {
+  opacity: 0;
+}
+
+.portal-brand-name {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.portal-brand-tag {
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  color: var(--p-mute);
+  white-space: nowrap;
+}
+
+.portal-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.portal-navlink {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 100px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--p-body);
+  text-decoration: none;
+  transition: background-color 160ms ease, color 160ms ease;
+  white-space: nowrap;
+}
+.portal-navlink:hover {
+  background: var(--p-canvas-soft-2);
+  color: var(--p-ink);
+}
+
+/* ---------- Hero ---------- */
+
+.portal-hero {
+  position: relative;
+  overflow: clip;
+  padding-block: 96px 64px;
+}
+
+/* mesh 渐变：hero 尺度的大气背板，不是图标。
+   规范说它是「唯一的装饰系统」，所以必须看得见——
+   做法：色块放在顶部不压正文，再加一层向下渐隐的 mask，
+   让彩色只停在标题/数据条一带，到卡片区就退回 canvas。 */
+.portal-mesh {
+  position: absolute;
+  inset: -160px -12% auto -12%;
+  height: 660px;
+  background:
+    radial-gradient(36% 58% at 14% 36%, #007cf0 0%, transparent 68%),
+    radial-gradient(34% 52% at 34% 24%, #00dfd8 0%, transparent 68%),
+    radial-gradient(34% 56% at 58% 40%, #7928ca 0%, transparent 68%),
+    radial-gradient(40% 60% at 82% 34%, #ff0080 0%, transparent 68%),
+    radial-gradient(30% 44% at 48% 66%, #f9cb28 0%, transparent 70%);
+  filter: blur(52px);
+  opacity: 0.46;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 42%, transparent 88%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 42%, transparent 88%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.portal-hero-inner {
+  position: relative;
+  z-index: 1;
+}
+
+.portal-eyebrow {
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--p-mute);
+  letter-spacing: 0.01em;
+  margin: 0 0 20px;
+}
+
+.portal-title {
+  margin: 0 0 20px;
+  max-width: 780px;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.06;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  color: var(--p-ink);
+  text-wrap: balance;
+}
+
+.portal-sub {
+  max-width: 640px;
+  margin: 0 0 32px;
+  font-size: 18px;
+  line-height: 28px;
+  color: var(--p-body);
+}
+
+.portal-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* marketing 尺度 CTA：100px pill（DESIGN.md button-primary / secondary） */
+.portal-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 24px;
+  border-radius: 100px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+  transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+  white-space: nowrap;
+}
+
+.portal-cta-primary {
+  background: var(--p-ink);
+  color: #fff;
+}
+.portal-cta-primary:hover {
+  background: #000;
+  color: #fff;
+}
+.portal-cta-primary:active {
+  transform: translateY(1px);
+}
+
+.portal-cta-secondary {
+  background: var(--p-canvas);
+  color: var(--p-ink);
+  box-shadow: 0 0 0 1px var(--p-hairline);
+}
+.portal-cta-secondary:hover {
+  color: var(--p-ink);
+  box-shadow: 0 0 0 1px var(--p-hairline-strong);
+}
+
+/* 数据条：事实代替形容词 */
+.portal-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin-top: 48px;
+  max-width: 780px;
+  border-top: 1px solid var(--p-hairline);
+}
+
+.portal-stat {
+  padding: 20px 24px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  border-right: 1px solid var(--p-hairline);
+}
+.portal-stat:last-child {
+  border-right: none;
+  padding-right: 0;
+}
+.portal-stat + .portal-stat {
+  padding-left: 24px;
+}
+
+.portal-stat-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 32px;
+  color: var(--p-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-stat-suffix {
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--p-mute);
+}
+
+.portal-stat-label {
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--p-mute);
+}
+
+.portal-stat-link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  text-decoration: none;
+  color: var(--p-body);
+}
+.portal-stat-link:hover {
+  color: var(--p-ink);
+}
+.portal-stat-link .portal-stat-value {
+  font-size: 16px;
+  line-height: 32px;
+  letter-spacing: -0.01em;
+  /* 16px 正文链接用 link-deep（4.5:1+），不用 #0070f3（4.36:1） */
+  color: var(--p-link-deep);
+}
+.portal-stat-link:hover .portal-stat-value {
+  color: #0550ae;
+}
+
+/* ---------- Toolbar ---------- */
+
+.portal-section {
+  position: relative;
+}
+
+.portal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 20px;
+}
+
+.portal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* tab-ghost：白底 pill，选中翻成墨黑 */
+.portal-tab {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 100px;
+  background: var(--p-canvas);
+  color: var(--p-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--p-hairline);
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+  white-space: nowrap;
+}
+.portal-tab:hover {
+  box-shadow: 0 0 0 1px var(--p-hairline-strong);
+}
+.portal-tab[aria-pressed="true"] {
+  background: var(--p-ink);
+  color: #fff;
+  box-shadow: none;
+}
+
+.portal-spacer {
+  flex: 1 1 auto;
+}
+
+/* 表单：6px 圆角（DESIGN.md form-input），与 marketing pill 分属两个尺度 */
+.portal-field {
+  height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--p-canvas);
+  color: var(--p-ink);
+  font-family: var(--p-font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: 0 0 0 1px var(--p-hairline);
+  transition: box-shadow 160ms ease;
+}
+.portal-field::placeholder {
+  color: var(--p-mute);
+}
+.portal-field:hover {
+  box-shadow: 0 0 0 1px var(--p-hairline-strong);
+}
+.portal-field:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--p-ink);
+}
+
+/* Lab 说明块 */
+.portal-note {
+  background: var(--p-canvas);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 20px;
+  box-shadow: var(--p-shadow-1);
+}
+.portal-note h2 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  color: var(--p-ink);
+  margin: 0 0 8px;
+}
+.portal-note p {
+  max-width: 680px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--p-body);
+}
+.portal-note strong {
+  color: var(--p-ink);
+}
+
+/* ---------- 卡片 ---------- */
+
+.portal-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  padding-bottom: 80px;
+}
+
+/* 继承 .sc-card 只为了 e2e 的 a.sc-card 选择器；样式全部由 portal-card 接管 */
+.portal .portal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  border: none;
+  border-radius: 8px;
+  background: var(--p-canvas);
+  box-shadow: var(--p-shadow-1);
+  text-decoration: none;
+  color: var(--p-ink);
+  transition: box-shadow 180ms ease, transform 180ms ease;
+}
+
+a.portal-card:hover {
+  box-shadow: var(--p-shadow-2);
+  transform: translateY(-1px);
+  color: var(--p-ink);
+}
+
+a.portal-card:focus-visible {
+  outline: 2px solid var(--p-ink);
+  outline-offset: 2px;
+}
+
+.portal-card.is-muted {
+  opacity: 0.72;
+}
+
+.portal-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.portal-card-name {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 24px;
+  color: var(--p-ink);
+  margin: 0 0 4px;
+}
+
+.portal-card-slug {
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--p-mute);
+}
+
+.portal-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 100px;
+  background: var(--p-canvas-soft-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--p-body);
+  white-space: nowrap;
+}
+.portal-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--p-mute);
+}
+.portal-status-dot.is-live {
+  background: var(--p-link);
+}
+.portal-status-dot.is-building {
+  background: var(--p-warning);
+}
+
+.portal-card-summary {
+  margin: 0;
+  flex: 1;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--p-body);
+}
+
+.portal-card-pain {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--p-mute);
+}
+
+.portal-card-archived {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--p-canvas-soft-2);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--p-body);
+}
+.portal-card-archived strong {
+  color: var(--p-ink);
+}
+
+.portal-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.portal-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 100px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  background: var(--p-canvas-soft-2);
+  color: var(--p-body);
+  white-space: nowrap;
+}
+.portal-chip-strong {
+  background: var(--p-ink);
+  color: #fff;
+}
+.portal-chip-accent {
+  background: #d3e5ff;
+  color: var(--p-link-deep);
+}
+
+.portal-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--p-hairline);
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--p-mute);
+}
+
+.portal-card-arrow {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  color: var(--p-ink);
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+a.portal-card:hover .portal-card-arrow,
+a.portal-card:focus-visible .portal-card-arrow {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* ---------- 墨黑反色带（About） ---------- */
+
+.portal-band-dark {
+  background: var(--p-ink);
+  color: #a1a1a1;
+  padding-block: 72px;
+}
+
+.portal-band-dark .portal-eyebrow {
+  color: var(--p-mute-on-dark);
+}
+
+.portal-band-title {
+  margin: 0 0 28px;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  color: #fff;
+}
+
+.portal-band-grid {
+  display: grid;
+  gap: 32px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+
+.portal-band-item {
+  border-top: 1px solid rgb(255 255 255 / 14%);
+  padding-top: 16px;
+}
+
+.portal-band-item strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: #fff;
+  margin-bottom: 6px;
+}
+
+.portal-band-item p {
+  font-size: 14px;
+  line-height: 22px;
+  color: #a1a1a1;
+  margin: 0;
+}
+
+.portal-band-item code {
+  font-size: 12px;
+  color: #d4d4d4;
+  background: rgb(255 255 255 / 8%);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* ---------- Footer ---------- */
+
+.portal-footer {
+  border-top: 1px solid var(--p-hairline);
+  background: var(--p-canvas);
+  padding-block: 28px;
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--p-mute);
+}
+
+.portal-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ---------- 空状态 ---------- */
+
+.portal .sc-empty {
+  border: 1px solid var(--p-hairline);
+  border-radius: 8px;
+  background: var(--p-canvas);
+  color: var(--p-mute);
+  box-shadow: var(--p-shadow-1);
+}
+.portal .sc-empty strong {
+  color: var(--p-ink);
+}
+
+/* ---------- 响应式 ---------- */
+
+@media (max-width: 720px) {
+  .portal-hero {
+    padding-block: 56px 40px;
+  }
+  .portal-title {
+    letter-spacing: -0.035em;
+  }
+  .portal-sub {
+    font-size: 16px;
+    line-height: 24px;
+    margin-bottom: 24px;
+  }
+  .portal-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 32px;
+  }
+  .portal-stat {
+    padding: 16px 16px 12px 0;
+    border-right: 1px solid var(--p-hairline);
+    border-bottom: 1px solid var(--p-hairline);
+  }
+  .portal-stat + .portal-stat {
+    padding-left: 16px;
+  }
+  .portal-stat:nth-child(2n) {
+    border-right: none;
+  }
+  .portal-stat:nth-last-child(-n + 2) {
+    border-bottom: none;
+  }
+  .portal-card {
+    padding: 20px;
+  }
+  .portal-band-dark {
+    padding-block: 48px;
+  }
+  .portal-grid {
+    padding-bottom: 56px;
+  }
+}
+
+@media (max-width: 480px) {
+  .portal-brand-tag {
+    display: none;
+  }
+  .portal-navlink {
+    padding: 0 8px;
+  }
+  .portal-hero {
+    padding-block: 44px 32px;
+  }
+  .portal-cta-row {
+    gap: 8px;
+  }
+  .portal-cta {
+    height: 44px;
+    padding: 0 20px;
+    font-size: 15px;
+  }
+  .portal-cta-row .portal-cta {
+    flex: 1 1 auto;
+  }
+  .portal-toolbar > .portal-field[type="search"],
+  .portal-toolbar > input.portal-field {
+    flex: 1 1 140px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal * {
+    transition-duration: 0.01ms !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

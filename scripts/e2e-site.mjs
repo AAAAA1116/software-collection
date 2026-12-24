@@ -164,6 +164,110 @@ try {
   const repoLink = page.locator('header a[href*="github.com"]')
   check('头部源码按钮已恢复（repo 已配置）', (await repoLink.count()) > 0)
 
+  // ---------- 5c. 视觉规范（根目录 DESIGN.md，Vercel 规范） ----------
+  // 这一组是 2026-12-24 门户重构的验收条件：规范里最决定性的几条要有机器可查的证据，
+  // 不能只靠"看起来像那么回事"。
+  await page.goto(BASE, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(200)
+  const design = await page.evaluate(() => {
+    const cs = (sel) => {
+      const el = document.querySelector(sel)
+      return el ? getComputedStyle(el) : null
+    }
+    const root = cs('.portal')
+    const h1 = cs('.portal-title')
+    const mesh = document.querySelector('.portal-mesh')
+    const meshStyle = mesh ? getComputedStyle(mesh) : null
+    const card = document.querySelector('a.sc-card')
+    const cardStyle = card ? getComputedStyle(card) : null
+    const cta = cs('.portal-cta-primary')
+    const band = cs('.portal-band-dark')
+    const body = cs('.portal-sub')
+    const foot = cs('.portal-card-foot')
+    const stats = cs('.portal-stats')
+    return {
+      canvas: root?.backgroundColor,
+      ink: root?.color,
+      h1Size: h1?.fontSize,
+      h1Weight: h1?.fontWeight,
+      h1Tracking: h1?.letterSpacing,
+      h1Color: h1?.color,
+      meshOpacity: meshStyle ? Number(meshStyle.opacity) : 0,
+      meshBg: meshStyle?.backgroundImage ?? '',
+      cardRadius: cardStyle?.borderRadius,
+      cardShadow: cardStyle?.boxShadow ?? '',
+      ctaRadius: cta?.borderRadius,
+      ctaBg: cta?.backgroundColor,
+      bandBg: band?.backgroundColor,
+      bandColor: band?.color,
+      bodySize: body?.fontSize,
+      footFont: foot?.fontFamily ?? '',
+      statsCols: stats?.gridTemplateColumns ?? '',
+    }
+  })
+  // 画布 #fafafa / 卡片纯白（规范：canvas-soft 页面 + canvas 卡片）
+  check('规范·页面画布 = #fafafa', design.canvas === 'rgb(250, 250, 250)', String(design.canvas))
+  // 标题 48px / 600 / 负字距（规范 display-xl：48px、600、-2.4px）
+  check('规范·hero 标题 48px', design.h1Size === '48px', String(design.h1Size))
+  check('规范·标题字重封顶 600（不用 700）', design.h1Weight === '600', String(design.h1Weight))
+  check('规范·标题重负字距（≈-2.4px）', design.h1Tracking === '-2.4px', String(design.h1Tracking))
+  check('规范·标题用墨黑 #171717', design.h1Color === 'rgb(23, 23, 23)', String(design.h1Color))
+  // 渐变：唯一装饰系统，必须真实可见（多色 + 足够不透明度）
+  check('规范·mesh 渐变可见（opacity ≥ 0.3）', design.meshOpacity >= 0.3, String(design.meshOpacity))
+  check(
+    '规范·渐变是多色（≥4 段色）而非单色',
+    (design.meshBg.match(/radial-gradient/g) ?? []).length >= 4,
+    `段数=${(design.meshBg.match(/radial-gradient/g) ?? []).length}`,
+  )
+  // 卡片：8px 圆角 + 层叠阴影（多条偏移，不是单层大投影）+ 内嵌 hairline
+  check('规范·卡片圆角 8px', design.cardRadius === '8px', String(design.cardRadius))
+  check(
+    '规范·卡片是层叠阴影（≥2 层偏移）',
+    design.cardShadow.split(/,(?![^(]*\))/).length >= 2,
+    design.cardShadow.slice(0, 60),
+  )
+  check('规范·卡片带内嵌 hairline 环（0 0 0 1px）', /0px 0px 0px 1px/.test(design.cardShadow), design.cardShadow.slice(0, 80))
+  // CTA：墨黑 + 100px pill（规范 button-primary）
+  check('规范·主 CTA 墨黑', design.ctaBg === 'rgb(23, 23, 23)', String(design.ctaBg))
+  check('规范·主 CTA 为 pill（100px）', design.ctaRadius === '100px', String(design.ctaRadius))
+  // 深色带：About 段落是墨黑反色（规范：深色带就是层次）
+  check('规范·About 墨黑反色带', design.bandBg === 'rgb(23, 23, 23)', String(design.bandBg))
+  // 等宽字体只给技术标签：卡片脚注是 mono，正文不是
+  check('规范·技术标签走等宽字体', /mono/i.test(design.footFont), design.footFont.slice(0, 40))
+  check('规范·正文不用等宽', !/mono/i.test(String(design.bodySize)) && design.bodySize === '18px', String(design.bodySize))
+  // 数据条 4 列
+  check('规范·数据条 4 列网格', design.statsCols.split(' ').length === 4, design.statsCols)
+
+  // 对比度：小字 #6b6b6b 而非规范原值 #888（3.4:1 不达标）
+  const contrast = await page.evaluate(() => {
+    const toHex = (rgb) => {
+      const m = String(rgb).match(/\d+/g)
+      if (!m) return '#000000'
+      return '#' + m.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('')
+    }
+    return { mute: toHex(getComputedStyle(document.querySelector('.portal-stat-label') ?? document.body).color) }
+  })
+  check('规范·小字对比度已修（#6b6b6b 而非 #888）', contrast.mute === '#6b6b6b', contrast.mute)
+
+  // 只有一个强调色：不许出现蓝按钮（蓝只做链接）
+  const blueBtns = await page.evaluate(() => {
+    const bad = []
+    for (const el of document.querySelectorAll('.portal button, .portal a.portal-cta')) {
+      const bg = getComputedStyle(el).backgroundColor
+      const m = bg.match(/\d+/g)
+      if (!m) continue
+      const [r, g, b] = m.slice(0, 3).map(Number)
+      // 明显偏蓝且饱和度高的实底：视为引入第六个强调色
+      if (b > 150 && b - r > 80 && g < b) bad.push(el.className || el.tagName)
+    }
+    return bad
+  })
+  check('规范·无蓝色强调按钮（不引第六个强调色）', blueBtns.length === 0, blueBtns.slice(0, 2).join(','))
+
+  // 无横向溢出（重构后网格/数据条不撑破）
+  const overflowDesktop = await page.evaluate(() => document.body.scrollWidth)
+  check('桌面无横向溢出', overflowDesktop <= 1282, `scrollWidth=${overflowDesktop}`)
+
   // ---------- 6. 移动端 ----------
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(BASE, { waitUntil: 'networkidle' })
