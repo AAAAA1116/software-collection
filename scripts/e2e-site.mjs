@@ -133,7 +133,9 @@ try {
     '归档案例的理由可验证（提到 AI 打分/复核）',
     /AI 打的|复核/.test(labBody),
   )
-  check('未精选的在线工具也在 Lab（md-batch-export）', labBody.includes('批量导出'))
+  // 8 个在线工具全部进精选后，Lab 只剩归档案例（4 个）；旧断言「md-batch-export 在 Lab」已过时
+  check('Lab 含课件速览归档案例（本人确认无痛点）', labBody.includes('课件速览'))
+  check('Lab 含 OCR 数据否决案例（截图转表格）', labBody.includes('截图转表格'))
 
   // 直达深链：#/lab 直接访问（书签/分享场景）
   await page.goto(`${BASE}#/lab`, { waitUntil: 'networkidle' })
@@ -152,6 +154,11 @@ try {
   const featBody = await page.locator('body').innerText()
   check('默认视图是精选（无 Lab 说明块）', !featBody.includes('停掉的、没上首页的'))
   check('精选卡片仍正常渲染', (await page.locator('a.sc-card').count()) >= 5)
+  // 8 个在线工具必须全部上首页（曾漏：md-batch-export / cron-humanizer 只在 Lab）
+  const featCards = await page.locator('a.sc-card').count()
+  check('首页精选 = 8 个在线工具', featCards === 8, `实际 ${featCards}`)
+  check('首页含批量导出卡片', featBody.includes('批量导出'))
+  check('首页含 crontab 翻译器卡片', featBody.includes('crontab 翻译器'))
 
   // 源码入口：repo 配置后必须出现且为真地址
   const repoLink = page.locator('header a[href*="github.com"]')
