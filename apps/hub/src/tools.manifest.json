@@ -12,7 +12,7 @@
       "base": "http://180.76.227.104"
     }
   ],
-  "updatedAt": "2026-12-23",
+  "updatedAt": "2026-12-24",
   "tools": [
     {
       "slug": "ddl-board",
@@ -187,6 +187,25 @@
       ]
     },
     {
+      "slug": "lecture-slide-digest",
+      "name": "课件速览",
+      "summary": "把一学期几百页 PPT/PDF 课件汇总成考前速览和复习清单。",
+      "status": "archived",
+      "featured": false,
+      "flagship": false,
+      "url": "",
+      "source": "",
+      "pain": "（候选痛点）一学期几百页 PPT，考前根本翻不完。",
+      "hours": 0,
+      "stack": [
+        "未开发"
+      ],
+      "tags": [
+        "选题淘汰"
+      ],
+      "archiveReason": "本人复核确认无此痛点（2026-12-23）：没被几百页 PPT 坑过。AI 评分 34 只是推测「学生刚需」，当事人没有这个场景 → 划线归档，不占候选名额；这次连试水都省了——痛点先问本人，比先写代码便宜"
+    },
+    {
       "slug": "screenshot-to-table",
       "name": "截图转表格",
       "summary": "把论文/PPT 截图里的表格识别成可复制的表格。",
@@ -225,6 +244,27 @@
         "选题淘汰"
       ],
       "archiveReason": "没写一行代码就砍了：需求池里它 40 分，但评分是 AI 打的——我算法课一节没上，从没写过对拍脚本。制度补了规矩：分数只是入场券，开工前本人必须能复述痛点。"
+    },
+    {
+      "slug": "cron-humanizer",
+      "name": "crontab 翻译器",
+      "summary": "人话和 crontab 互译：预览未来执行时间，写错一眼看出来",
+      "status": "live",
+      "featured": false,
+      "flagship": false,
+      "url": "/tools/cron-humanizer/",
+      "source": "",
+      "pain": "写 crontab 经常写错，遇到「每月最后一个工作日」标准 cron 根本表达不了。",
+      "hours": 0.65,
+      "stack": [
+        "Vite",
+        "React",
+        "TypeScript"
+      ],
+      "tags": [
+        "效率",
+        "开发工具"
+      ]
     }
   ]
 }

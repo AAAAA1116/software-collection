@@ -30,11 +30,11 @@
     "test:api-mock": "node --test tools/api-mock-studio/server/lib.test.js",
     "test:api-mock-ui": "node --test --experimental-strip-types tools/api-mock-studio/src/ui-utils.test.ts",
     "test:md-export": "node --test --experimental-strip-types tools/md-batch-export/src/core.test.ts",
-    "test:site-pulse": "node --test --experimental-strip-types tools/site-pulse/src/core.test.ts && node --test tools/site-pulse/probe/lib.test.mjs",
+    "test:cron-humanizer": "node --test --experimental-strip-types tools/cron-humanizer/src/core.test.ts", "test:site-pulse": "node --test --experimental-strip-types tools/site-pulse/src/core.test.ts && node --test tools/site-pulse/probe/lib.test.mjs",
     "e2e:api-mock": "node scripts/e2e-api-mock.mjs",
     "e2e:md-export": "node scripts/e2e-md-export.mjs",
-    "e2e:site-pulse": "node scripts/e2e-site-pulse.mjs",
-    "test:all": "pnpm test:core && pnpm test:env-doctor && pnpm test:sql-lens && pnpm test:log-triage && pnpm test:api-mock && pnpm test:api-mock-ui && pnpm test:md-export && pnpm test:site-pulse",
+    "e2e:cron-humanizer": "node scripts/e2e-cron-humanizer.mjs", "e2e:site-pulse": "node scripts/e2e-site-pulse.mjs",
+    "test:all": "pnpm test:core && pnpm test:env-doctor && pnpm test:sql-lens && pnpm test:log-triage && pnpm test:api-mock && pnpm test:api-mock-ui && pnpm test:md-export && pnpm test:cron-humanizer && pnpm test:site-pulse",
     "test:cov": "node --test --experimental-test-coverage --experimental-strip-types tools/ddl-board/src/core.test.ts && node --test --experimental-test-coverage --experimental-strip-types tools/env-doctor/src/core.test.ts && node --test --experimental-test-coverage --experimental-strip-types tools/sql-explain-lens/src/core.test.ts tools/sql-explain-lens/src/ui.test.ts && node --test --experimental-test-coverage --experimental-strip-types tools/log-triage/src/core.test.ts && node --test --experimental-test-coverage tools/api-mock-studio/server/lib.test.js && node --test --experimental-test-coverage --experimental-strip-types tools/api-mock-studio/src/ui-utils.test.ts && node --test --experimental-test-coverage --experimental-strip-types tools/md-batch-export/src/core.test.ts && node --test --experimental-test-coverage --experimental-strip-types tools/site-pulse/src/core.test.ts && node --test --experimental-test-coverage tools/site-pulse/probe/lib.test.mjs"
   },
   "devDependencies": {
