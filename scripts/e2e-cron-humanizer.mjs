@@ -79,6 +79,14 @@ try {
   body = await page.locator('body').innerText()
   check('字段数不足 → 报错', body.includes('字段数不够'))
 
+  // 系统 crontab 用户列（2026-12-25 真实使用抓到的 bug）
+  await page.locator('#expr-input').fill('47 6 * * 7 root test -x /usr/sbin/anacron || run-parts /etc/cron.weekly')
+  await page.getByRole('button', { name: '解释', exact: true }).click()
+  await page.waitForTimeout(300)
+  body = await page.locator('body').innerText()
+  check('系统 crontab 用户列被识别（执行用户：root）', body.includes('执行用户：root'))
+  check('用户名不混进执行命令', !/执行命令：root\b/.test(body) && body.includes('test -x /usr/sbin/anacron'))
+
   // 2 月 30 号：永不触发提示（不卡死）
   await page.locator('#expr-input').fill('0 0 30 2 *')
   await page.getByRole('button', { name: '解释', exact: true }).click()

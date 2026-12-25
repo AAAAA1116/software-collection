@@ -24,7 +24,9 @@ export interface CronParse {
   spec: CronSpec
   /** 原始表达式（去掉命令部分） */
   expr: string
-  /** 行里的命令部分，没有则为 null */
+  /** 系统 crontab（/etc/crontab、/etc/cron.d）里的用户列；用户级 crontab 没有这一列 */
+  user: string | null
+  /** 行里的命令部分，不含用户列，没有则为 null */
   command: string | null
 }
 
@@ -94,7 +96,18 @@ function resolve(token: string, names: Record<string, number> | undefined, min: 
   return n >= min && n <= max ? n : null
 }
 
-/** 解析完整一行（可带命令）。命令部分不影响字段语义，但要如实返回。 */
+/**
+ * 解析完整一行（可带命令）。命令部分不影响字段语义，但要如实返回。
+ *
+ * ⚠️ 两种 crontab 格式（2026-12-25 真实使用抓到的坑）：
+ * - 用户级 `crontab -l`：`分 时 日 月 周 命令`
+ * - 系统级 `/etc/crontab`、`/etc/cron.d/*`：`分 时 日 月 周 用户 命令`
+ *   （第二行起多一列用户名）
+ * 之前一律把第 6 个 token 起当命令 → 服务器上 10/10 条系统 cron 的
+ * 「执行命令」都显示成 `root ...`。这里用启发式识别：第 6 个 token
+ * 看起来像用户名（不是命令、不是路径、不以引号开头），且后面还有内容，
+ * 就当成用户列并单独暴露出来（不静默吞掉）。
+ */
 export function parseCronLine(line: string): CronParseResult {
   const text = line.trim()
   if (!text) return { ok: false, error: '输入为空', hint: '贴一段 crontab 表达式，例如：0 9 * * 1-5 /usr/local/bin/backup.sh' }
@@ -116,12 +129,42 @@ export function parseCronLine(line: string): CronParseResult {
   if (!Array.isArray(dowRawSet)) return dowRawSet
   const dowSet = [...new Set(dowRawSet.map((v) => (v === 7 ? 0 : v)))].sort((a, b) => a - b)
 
+  const rest = tokens.slice(5)
+  let user: string | null = null
+  let command: string | null = null
+  if (rest.length > 0) {
+    // 系统 crontab：第 6 个 token 是用户名，后面还有真正要执行的命令
+    if (rest.length > 1 && isLikelyUser(rest[0]!)) {
+      user = rest[0]!
+      command = rest.slice(1).join(' ')
+    } else {
+      command = rest.join(' ')
+    }
+  }
+
   return {
     ok: true,
     spec: { minute: minuteSet, hour: hourSet, dom: domSet, month: monthSet, dow: dowSet, domStar: dom === '*', dowStar: dowRaw === '*' },
     expr: tokens.slice(0, 5).join(' '),
-    command: tokens.length > 5 ? tokens.slice(5).join(' ') : null,
+    user,
+    command,
   }
+}
+
+/**
+ * 判断 token 是否像系统 crontab 里的用户名列。
+ * 保守规则：纯用户名（字母开头、只含字母数字连字符下划线），
+ * 排除常见命令名与路径（不能用 /、.、引号、重定向）。
+ * 宁可漏判成「命令」让人看见，也别把 `cd /` 这类命令误当用户名吞掉。
+ */
+function isLikelyUser(token: string): boolean {
+  if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(token)) return false
+  const notUser = new Set([
+    'cd', 'sh', 'bash', 'env', 'test', 'run-parts', 'echo', 'cat', 'grep',
+    'node', 'npm', 'pnpm', 'python', 'python3', 'curl', 'wget', 'systemctl',
+    'docker', 'kill', 'sleep', 'true', 'false', 'if', 'then', 'fi',
+  ])
+  return !notUser.has(token)
 }
 
 /* ---------- 语义说明 ---------- */
@@ -167,6 +210,8 @@ export function explainCron(parse: CronParse): { lines: string[]; warnings: stri
   if (spec.month.length === 1 && spec.month[0] === 2 && spec.dom.includes(30)) {
     warnings.push('2 月没有 30 号：这条永远不触发')
   }
+  // 系统 crontab 的用户列：单独标出来，避免混进命令里（真实使用抓到的坑）
+  if (parse.user) lines.push(`执行用户：${parse.user}（系统级 crontab 才有这一列）`)
   if (parse.command) lines.push(`执行命令：${parse.command}`)
   return { lines, warnings }
 }

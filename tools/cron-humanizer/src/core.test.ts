@@ -56,6 +56,23 @@ describe('字段解析', () => {
     const p = parse('0 9 * * 1-5 /usr/local/bin/backup.sh --quiet')
     assert.equal(p.expr, '0 9 * * 1-5')
     assert.equal(p.command, '/usr/local/bin/backup.sh --quiet')
+    assert.equal(p.user, null)
+  })
+
+  test('系统 crontab 多一列用户名（/etc/crontab、/etc/cron.d）', () => {
+    const p = parse('17 * * * * root cd / && run-parts --report /etc/cron.hourly')
+    assert.equal(p.expr, '17 * * * *')
+    assert.equal(p.user, 'root')
+    assert.equal(p.command, 'cd / && run-parts --report /etc/cron.hourly')
+  })
+
+  test('用户级 crontab 无用户列：纯命令不被误判成用户名', () => {
+    const p = parse('0 9 * * * /usr/local/bin/backup.sh --quiet')
+    assert.equal(p.user, null)
+    assert.equal(p.command, '/usr/local/bin/backup.sh --quiet')
+    const q = parse('0 9 * * * cd / && run-parts /etc/cron.hourly')
+    assert.equal(q.user, null)
+    assert.equal(q.command, 'cd / && run-parts /etc/cron.hourly')
   })
 
   test('空输入 / 字段不足 5 个 → 明确报错', () => {
@@ -101,6 +118,14 @@ describe('语义解释（含 OR 语义警告）', () => {
   test('命令透传到解释里', () => {
     const { lines } = explainCron(parse('0 9 * * * /bin/echo hi'))
     assert.ok(lines.some((l) => l.includes('/bin/echo hi')))
+  })
+
+  test('系统 crontab 用户列被识别并单独解释（真实服务器 crontab 抓到的坑）', () => {
+    const { lines } = explainCron(parse('47 6 * * 7 root test -x /usr/sbin/anacron || run-parts /etc/cron.weekly'))
+    assert.ok(lines.some((l) => l.includes('执行用户：root')))
+    const cmdLine = lines.find((l) => l.startsWith('执行命令：')) ?? ''
+    assert.ok(cmdLine.includes('test -x /usr/sbin/anacron'), cmdLine)
+    assert.ok(!/执行命令：root\b/.test(cmdLine), '用户名不能混进命令：' + cmdLine)
   })
 })
 
