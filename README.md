@@ -140,7 +140,7 @@ software_collection/
 | Stage 0 基建就绪 | ✅ 完成（公网已上线） |
 | Stage 1 单点闭环 | ✅ 通过（真实使用→反馈→迭代闭环已跑通） |
 | Stage 2 节奏起飞 | ✅ **达标：5 个工具，平均 2.34h/工具** |
-| Stage 3 矩阵展示 | 🟡 **进行中：已 8 个**（目标 8–10）；精选 6/8、**Lab 归档页已上线**、源码入口已恢复 |
+| Stage 3 矩阵展示 | 🟡 **进行中：已 8 个**（目标 8–10）；**精选 8/8**、2 个旗舰、Lab 归档页已上线、源码入口已恢复 |
 | Stage 4 旗舰抗打 | ⚪ |
 
 **已上线工具**（8 个）：
@@ -151,7 +151,7 @@ software_collection/
 | [环境体检](https://software-collection.pages.dev/tools/env-doctor/) | 贴报错→根因/修法/验证；环境快照+复现脚本；28 条规则 | 2.2h |
 | [EXPLAIN 透镜](https://software-collection.pages.dev/tools/sql-explain-lens/) ⭐旗舰 | MySQL 执行计划解析+诊断+计划树 | 2.5h |
 | [日志分拣](https://software-collection.pages.dev/tools/log-triage/) | 日志聚类+突增检测 | 2.2h |
-| [API Mock 工作室](http://180.76.227.104/tools/api-mock-studio/) | 真实 mock 服务：配路由→curl 可调 | 2.3h |
+| [API Mock 工作室](http://180.76.227.104/tools/api-mock-studio/) ⭐旗舰 | 真实 mock 服务：配路由→curl 可调 | 2.3h |
 | [批量导出](http://180.76.227.104/tools/md-batch-export/) | 一堆 md 笔记→先看内容→一键全转 Word/打印 PDF | **0.75h** |
 | [站点心跳](http://180.76.227.104/tools/site-pulse/) | 站点自监控：全链路探针+24h 时间线+宕机告警 | **0.6h** |
 | [crontab 翻译器](http://180.76.227.104/tools/cron-humanizer/) | 人话↔crontab 互译：预览未来执行时间，写错一眼看出来 | **0.65h** |

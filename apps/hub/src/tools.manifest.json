@@ -106,7 +106,7 @@
       "summary": "把接口约定变成可用的 mock 服务：写几个响应模板，立刻拿到可调用的地址——前端不用等后端。",
       "status": "live",
       "featured": true,
-      "flagship": false,
+      "flagship": true,
       "url": "http://180.76.227.104/tools/api-mock-studio/",
       "source": "",
       "pain": "前端等后端接口，自己 mock 一遍每次都要重搭。",
@@ -119,7 +119,8 @@
       "tags": [
         "开发辅助",
         "Mock"
-      ]
+      ],
+      "flagshipReason": "真实后端（Fastify + 动态路由 + 持久化）+ /health 与 pino 结构化日志 + 12-18 真实事故（地址/鉴权/CORS 在真实调用链全断）+ CI 63 个单测；可深挖并发写入、路由匹配、内存回收"
     },
     {
       "slug": "hello-tool",
